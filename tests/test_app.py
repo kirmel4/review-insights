@@ -3,7 +3,12 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import pytest
 
-from review_insights import service
+
+@pytest.fixture(autouse=True)
+def disable_login_for_legacy_ui_tests(monkeypatch):
+    monkeypatch.setenv("APP_AUTH_REQUIRED", "0")
+
+from review_insights import auth, service
 from review_insights.models import CollectionError, ModelTimeoutError
 from review_insights.urls import normalize_org_url
 
@@ -37,45 +42,30 @@ def _bundle_for_url(bundle, url):
     return matching
 
 
-def test_app_renders_minimal_controls_and_two_examples():
+def test_app_renders_minimal_controls():
     app = AppTest.from_file(str(APP_PATH)).run()
 
     assert not app.exception
     assert any(element.key.startswith("input_url_") for element in app.text_input)
     assert {element.key for element in app.button} >= {
-        "example_kofemaniya",
-        "example_miem",
         "analyze_submit",
-        "refresh_submit",
-        "open_saved_submit",
+        "nav_quick",
+        "nav_bulk",
+        "nav_compare",
     }
-    assert app.title[0].value == "Что говорят об организации"
+    assert not {"refresh_submit", "open_saved_submit"} & {element.key for element in app.button}
+    assert app.title[0].value == "Что будем анализировать?"
 
 
-def test_open_saved_button_submits_the_current_form_url():
+def test_only_selected_view_is_rendered():
     app = AppTest.from_file(str(APP_PATH)).run()
-
-    open_saved = _element_by_key(app.button, "open_saved_submit")
-
-    assert open_saved.form_id == "analysis_form"
-
-
-@pytest.mark.parametrize(
-    ("button_key", "expected_url"),
-    [
-        ("example_kofemaniya", KOFEMANIYA_URL),
-        ("example_miem", MIEM_URL),
-    ],
-)
-def test_example_button_only_fills_url(monkeypatch, button_key, expected_url):
-    calls = []
-    monkeypatch.setattr(service, "run_pipeline", lambda *args, **kwargs: calls.append(args))
-    app = AppTest.from_file(str(APP_PATH)).run()
-
-    _element_by_key(app.button, button_key).click().run()
-
-    assert _element_by_key(app.text_input, "input_url").value == expected_url
-    assert calls == []
+    assert not any(field.label == "Ссылка на организацию для полного анализа" for field in app.text_input)
+    _element_by_key(app.button, "nav_bulk").click().run()
+    assert app.title[0].value == "Большой массив отзывов"
+    assert not any(button.key == "analyze_submit" for button in app.button)
+    _element_by_key(app.button, "nav_compare").click().run()
+    assert app.title[0].value == "Сравнение организаций"
+    assert not any(field.label == "Название организации в выгрузке" for field in app.text_input)
 
 
 def test_submit_runs_pipeline_once_and_rerun_uses_session_result(
@@ -118,54 +108,101 @@ def test_cached_analyze_shows_saved_collection_date(monkeypatch, valid_bundle):
     _element_by_key(app.text_input, "input_url").set_value(KOFEMANIYA_URL)
     _element_by_key(app.button, "analyze_submit").click().run()
 
-    assert "Сохранённый отчёт. Отзывы собраны" in _visible_text(app)
+    assert "Сохранённый отчёт · Сбор отзывов" in _visible_text(app)
     assert len(app.get("download_button")) == 1
 
 
-def test_saved_report_opens_and_downloads_without_collection_or_model(monkeypatch, valid_bundle):
+def test_saved_report_opens_from_history_without_collection_or_model(monkeypatch, tmp_path, valid_bundle):
     coffee_bundle = _bundle_for_url(valid_bundle, KOFEMANIYA_URL)
-    lookups = []
-
-    def load_saved(org_id):
-        lookups.append(org_id)
-        return coffee_bundle if org_id == "1242233919" else None
+    monkeypatch.setenv("ARTIFACTS_DIR", str(tmp_path))
+    user_id = auth.register("history-user", "secure password 123")
+    service.report_store.save_report(coffee_bundle, root=auth.reports_dir(user_id))
 
     def forbidden(*args, **kwargs):
         raise AssertionError("opening a saved report must not collect or call the model")
 
-    monkeypatch.setattr(service.report_store, "load_saved_report", load_saved)
     monkeypatch.setattr(service, "get_report", forbidden)
     monkeypatch.setattr(service, "run_pipeline", forbidden)
-    app = AppTest.from_file(str(APP_PATH)).run()
-    _element_by_key(app.text_input, "input_url").set_value(KOFEMANIYA_URL)
-
-    _element_by_key(app.button, "open_saved_submit").click().run()
+    app = AppTest.from_file(str(APP_PATH))
+    app.session_state.auth_user = user_id
+    app.session_state.auth_name = "history-user"
+    app.run()
+    _element_by_key(app.button, "history_quick_1242233919").click().run()
 
     expected_date = coffee_bundle.collection.collected_at.astimezone(
         ZoneInfo("Europe/Moscow")
     ).strftime("%d.%m.%Y %H:%M МСК")
-    assert lookups == ["1242233919"]
-    assert f"Сохранённый отчёт. Отзывы собраны {expected_date}" in _visible_text(app)
+    assert f"Сохранённый отчёт · Сбор отзывов {expected_date}" in _visible_text(app)
     assert coffee_bundle.draft.summary in _visible_text(app)
     assert len(app.get("download_button")) == 1
 
     app.run()
-    assert lookups == ["1242233919"]
+    assert len(app.get("download_button")) == 1
 
 
-def test_open_saved_report_reports_missing_file_without_network(monkeypatch):
-    monkeypatch.setattr(service.report_store, "load_saved_report", lambda org_id: None)
+def test_new_report_appears_in_history_after_analysis(monkeypatch, tmp_path, valid_bundle):
+    monkeypatch.setenv("ARTIFACTS_DIR", str(tmp_path))
+    user_id = auth.register("new-history-user", "secure password 123")
+    coffee_bundle = _bundle_for_url(valid_bundle, KOFEMANIYA_URL)
+
+    def save_and_return(url, *, root, **kwargs):
+        service.report_store.save_report(coffee_bundle, root=root)
+        return coffee_bundle, False
+
+    monkeypatch.setattr(service, "get_report", save_and_return)
+    app = AppTest.from_file(str(APP_PATH))
+    app.session_state.auth_user = user_id
+    app.session_state.auth_name = "new-history-user"
+    app.run()
+    _element_by_key(app.text_input, "input_url").set_value(KOFEMANIYA_URL)
+    _element_by_key(app.button, "analyze_submit").click().run()
+    assert not app.exception
+    assert _element_by_key(app.button, "history_quick_1242233919") is not None
+
+
+def test_delete_removes_selected_report_only_after_confirmation(monkeypatch, tmp_path, valid_bundle):
+    monkeypatch.setenv("ARTIFACTS_DIR", str(tmp_path))
+    user_id = auth.register("delete-user", "secure password 123")
+    other_user = auth.register("other-user", "secure password 456")
+    report = _bundle_for_url(valid_bundle, KOFEMANIYA_URL)
+    target = service.report_store.save_report(report, root=auth.reports_dir(user_id))
+    other = service.report_store.save_report(report, root=auth.reports_dir(other_user))
+
+    app = AppTest.from_file(str(APP_PATH))
+    app.session_state.auth_user = user_id
+    app.session_state.auth_name = "delete-user"
+    app.run()
+    _element_by_key(app.button, "history_quick_1242233919").click().run()
+    _element_by_key(app.button, "delete_quick_1242233919").click().run()
+    assert target.exists()
+    next(button for button in app.button if button.label == "Отмена").click().run()
+    assert target.exists()
+
+    _element_by_key(app.button, "delete_quick_1242233919").click().run()
+    next(button for button in app.button if button.label == "Удалить" and button.key is None).click().run()
+    assert not app.exception
+    assert not target.exists()
+    assert other.exists()
+    assert app.title[0].value == "Что будем анализировать?"
+
+
+def test_corrupt_saved_report_is_not_listed_or_collected(monkeypatch, tmp_path):
+    monkeypatch.setenv("ARTIFACTS_DIR", str(tmp_path))
+    user_id = auth.register("corrupt-user", "secure password 123")
+    directory = auth.reports_dir(user_id)
+    directory.mkdir(parents=True)
+    (directory / "1242233919.json").write_text("not a report", encoding="utf-8")
 
     def forbidden(*args, **kwargs):
         raise AssertionError("missing saved reports must not trigger live work")
 
     monkeypatch.setattr(service, "get_report", forbidden)
-    app = AppTest.from_file(str(APP_PATH)).run()
-    _element_by_key(app.text_input, "input_url").set_value(KOFEMANIYA_URL)
-
-    _element_by_key(app.button, "open_saved_submit").click().run()
-
-    assert "Для этой организации сохранённого отчёта пока нет" in _visible_text(app)
+    app = AppTest.from_file(str(APP_PATH))
+    app.session_state.auth_user = user_id
+    app.session_state.auth_name = "corrupt-user"
+    app.run()
+    assert not any(button.key == "history_quick_1242233919" for button in app.button)
+    assert not app.exception
 
 
 def test_model_timeout_names_the_failed_stage_and_keeps_saved_report_available(monkeypatch, tmp_path):
@@ -176,14 +213,13 @@ def test_model_timeout_names_the_failed_stage_and_keeps_saved_report_available(m
     monkeypatch.setattr(service, "get_report", timed_out)
     app = AppTest.from_file(str(APP_PATH)).run()
     _element_by_key(app.text_input, "input_url").set_value(KOFEMANIYA_URL)
-    _element_by_key(app.button, "refresh_submit").click().run()
+    _element_by_key(app.button, "analyze_submit").click().run()
 
     message = " ".join(str(element.value) for element in app.error)
     assert "Модель" in message
     assert "300" in message
-    assert "Открыть сохранённый отчёт" in message
     assert "synthetic private" not in message
-    assert _element_by_key(app.button, "open_saved_submit") is not None
+    assert _element_by_key(app.button, "nav_quick") is not None
     diagnostic = (tmp_path / "app-errors.log").read_text(encoding="utf-8")
     assert "ModelTimeoutError" in diagnostic
     assert "synthetic private" not in diagnostic
@@ -197,7 +233,7 @@ def test_invalid_url_is_rejected_before_pipeline_call(monkeypatch):
     _element_by_key(app.button, "analyze_submit").click().run()
 
     assert calls == []
-    assert "полную ссылку" in _visible_text(app).lower()
+    assert "https-ссылка" in _visible_text(app).lower()
 
 
 def test_failed_new_run_clears_old_report_and_releases_lock(monkeypatch, valid_bundle):
@@ -222,8 +258,9 @@ def test_failed_new_run_clears_old_report_and_releases_lock(monkeypatch, valid_b
     submit.click().run()
     assert coffee_bundle.draft.summary in _visible_text(app)
 
+    _element_by_key(app.button, "nav_quick").click().run()
     _element_by_key(app.text_input, "input_url").set_value(MIEM_URL)
-    _element_by_key(app.button, "refresh_submit").click().run()
+    _element_by_key(app.button, "analyze_submit").click().run()
     assert "HTTP 429" in _visible_text(app)
     assert "Повторите позже" in _visible_text(app)
     assert coffee_bundle.draft.summary not in _visible_text(app)
@@ -232,7 +269,7 @@ def test_failed_new_run_clears_old_report_and_releases_lock(monkeypatch, valid_b
     _element_by_key(app.button, "analyze_submit").click().run()
     assert calls == [
         (KOFEMANIYA_URL, False),
-        (MIEM_URL, True),
+        (MIEM_URL, False),
         (KOFEMANIYA_URL, False),
     ]
     assert coffee_bundle.draft.summary in _visible_text(app)

@@ -24,6 +24,8 @@ def main(argv: list[str] | None = None, *, artifacts_dir: Path | None = None) ->
     parser = argparse.ArgumentParser(description="Collect public Yandex Maps reviews.")
     parser.add_argument("--url", required=True, help="Full organization URL from Yandex Maps")
     parser.add_argument("--out", required=True, help="JSON filename inside artifacts/")
+    parser.add_argument("--limit", type=int, default=200, help="Maximum reviews (1–1000)")
+    parser.add_argument("--timeout", type=int, default=60, help="Collection deadline in seconds (1–180)")
     args = parser.parse_args(argv)
 
     root = artifacts_dir or Path(__file__).resolve().parents[1] / "artifacts"
@@ -37,8 +39,11 @@ def main(argv: list[str] | None = None, *, artifacts_dir: Path | None = None) ->
     output.parent.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     try:
-        result = run_collection(org)
-    except CollectionError as exc:
+        if args.limit == 200 and args.timeout == 60:
+            result = run_collection(org)
+        else:
+            result = run_collection(org, limit=args.limit, timeout_s=args.timeout)
+    except (CollectionError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     duration = perf_counter() - started

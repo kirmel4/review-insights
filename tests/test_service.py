@@ -423,7 +423,13 @@ def test_empty_analysis_selection_does_not_call_model(monkeypatch, collection):
         service.run_pipeline(ORG_URL)
 
 
-def test_pipeline_analyzes_only_50_newest_reviews(monkeypatch):
+@pytest.mark.parametrize(
+    ("quick", "expected_limit", "collection_options"),
+    [(False, 50, {}), (True, 20, {"limit": 35, "timeout_s": 30})],
+)
+def test_pipeline_uses_newest_reviews_within_mode_limits(monkeypatch, quick, expected_limit, collection_options):
+    monkeypatch.setenv("MODEL_NAME", "test-standard-model")
+    monkeypatch.setenv("QUICK_MODEL_NAME", "test-quick-model")
     org = OrgRef(org_id="123", url=ORG_URL)
     reviews = [
         Review(
@@ -450,10 +456,15 @@ def test_pipeline_analyzes_only_50_newest_reviews(monkeypatch):
         warnings=[],
     )
     captured = {}
-    monkeypatch.setattr(service, "run_collection", lambda org: collected)
+    def fake_collect(org, **kwargs):
+        assert kwargs == collection_options
+        return collected
 
-    def fake_analyze(collection, selected, *, progress=None):
+    monkeypatch.setattr(service, "run_collection", fake_collect)
+
+    def fake_analyze(collection, selected, *, progress=None, model_name=None):
         captured["selected"] = selected
+        assert model_name == ("test-quick-model" if quick else None)
         return ReportDraft(
             summary="Analysis summary.",
             themes=[],
@@ -467,10 +478,11 @@ def test_pipeline_analyzes_only_50_newest_reviews(monkeypatch):
 
     monkeypatch.setattr(service, "analyze_reviews", fake_analyze)
 
-    bundle = service.run_pipeline(ORG_URL)
+    bundle = service.run_pipeline(ORG_URL, quick=quick)
 
     assert len(bundle.collection.reviews) == 60
-    assert len(captured["selected"]) == 50
+    assert bundle.model_name == ("test-quick-model" if quick else "test-standard-model")
+    assert len(captured["selected"]) == expected_limit
     assert captured["selected"][0].review_id == "r59"
-    assert captured["selected"][-1].review_id == "r10"
-    assert any("Лимит одного анализа — 50" in warning for warning in bundle.warnings)
+    assert captured["selected"][-1].review_id == f"r{60 - expected_limit}"
+    assert any(f"Лимит этого анализа — {expected_limit}" in warning for warning in bundle.warnings)

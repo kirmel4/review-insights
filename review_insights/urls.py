@@ -10,6 +10,7 @@ _ALLOWED_HOSTS = frozenset(
     {"yandex.ru", "www.yandex.ru", "yandex.com", "www.yandex.com"}
 )
 _ORG_PATH = re.compile(r"^/maps/org/([^/]+)/([0-9]{1,20})(?:/.*)?$")
+MAX_ORG_URL_CHARS = 12288
 
 
 def _parse_supported_org_url(value: str) -> tuple[str, str]:
@@ -17,8 +18,8 @@ def _parse_supported_org_url(value: str) -> tuple[str, str]:
         raise UrlError("Вставьте полную ссылку на организацию в Яндекс Картах.")
 
     candidate = value.strip()
-    if not candidate or len(candidate) > 2048:
-        raise UrlError("Ссылка пустая или длиннее 2048 символов.")
+    if not candidate or len(candidate) > MAX_ORG_URL_CHARS:
+        raise UrlError(f"Вставьте ссылку длиной до {MAX_ORG_URL_CHARS} символов.")
     if any(ord(char) < 32 for char in candidate):
         raise UrlError("Ссылка содержит недопустимые управляющие символы.")
 
@@ -38,6 +39,8 @@ def _parse_supported_org_url(value: str) -> tuple[str, str]:
         raise UrlError("Не удалось разобрать ссылку на организацию.") from exc
 
     path = parsed.path
+    if len(path) > 2048:
+        raise UrlError("Путь к карточке слишком длинный.")
     if "\\" in path or re.search(r"%2f|%5c", path, flags=re.IGNORECASE):
         raise UrlError("Путь ссылки содержит недопустимый разделитель.")
     match = _ORG_PATH.fullmatch(path)

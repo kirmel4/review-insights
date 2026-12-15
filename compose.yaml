@@ -9,9 +9,11 @@ services:
       - "127.0.0.1:${APP_PORT:-8503}:8502"
     environment:
       MODEL_NAME: ${MODEL_NAME:-gpt-6.1-sol}
+      QUICK_MODEL_NAME: ${QUICK_MODEL_NAME:-}
       CODEX_HOME: /home/app/.codex
       CODEX_BIN: /usr/local/bin/codex
       ARTIFACTS_DIR: /app/artifacts
+      APP_AUTH_REQUIRED: ${APP_AUTH_REQUIRED:-1}
     volumes:
       - codex-auth:/home/app/.codex
       - reports:/app/artifacts

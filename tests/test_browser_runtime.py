@@ -74,7 +74,8 @@ def test_persistent_context_uses_only_project_profile_and_closes_after_error(tmp
     profile, options = playwright.chromium.persistent_options
     assert profile == (tmp_path / ".browser-profile" / "yandex").resolve()
     assert options == {
-        "headless": False,
+        "channel": "chromium",
+        "headless": True,
         "locale": "ru-RU",
         "timezone_id": "Europe/Moscow",
         "viewport": {"width": 1440, "height": 1000},

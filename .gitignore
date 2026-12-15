@@ -32,3 +32,5 @@ Thumbs.db
 *.db-wal
 cookies*.json
 storage_state*.json
+frontend/node_modules/
+frontend/dist/

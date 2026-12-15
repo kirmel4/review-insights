@@ -2,108 +2,18 @@
 
 from dataclasses import dataclass, field
 from html import escape
+from pathlib import Path
 from time import time
 
 from review_insights.models import AnalysisPreview, CollectionResult
 from review_insights.selection import normalize_text
 
 
-APP_CSS = """
-<style>
-:root{--ink:#20202c;--accent:#6d4aff;--muted:#656577;--line:#e4e4ed;--surface:#fff;color-scheme:light}
-.stApp{background:#f7f7fa;color:var(--ink)}
-.stApp,.stApp button,.stApp input,.stApp textarea{font-family:'Aptos','Segoe UI Variable Text','Segoe UI',sans-serif}
-[data-testid="stHeader"]{background:#f7f7faf0;border-bottom:1px solid #eaeaf1;backdrop-filter:blur(18px)}
-[data-testid="stAppDeployButton"],[data-testid="stMainMenu"]{display:none!important}
-[data-testid="stStatusWidget"]{display:none!important}
-.stMainBlockContainer{max-width:1180px;padding:5.2rem 2.5rem 5rem}
-h1,h2,h3{font-family:'Segoe UI Variable Display','Segoe UI',sans-serif!important;color:var(--ink)!important}
-h1{font-size:clamp(2.7rem,4.5vw,4.7rem)!important;font-weight:650!important;letter-spacing:-.065em;line-height:1.06!important;padding-bottom:1.25rem!important}
-h2{font-size:1.8rem!important;font-weight:650!important;letter-spacing:-.035em;margin-top:1.5rem!important}
-h3{font-size:1.2rem!important;letter-spacing:-.02em}
-.stApp [data-testid="stMarkdownContainer"]{color:var(--ink)}
-[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p{color:var(--muted)!important;line-height:1.7}
-.st-key-hero{margin:2.1rem 0 1.5rem}
-.st-key-examples{max-width:300px}
-.st-key-examples [data-testid="stHorizontalBlock"]{flex-wrap:nowrap!important}
-.st-key-examples [data-testid="stColumn"]{min-width:0!important;flex:1!important}
-.st-key-hero [data-testid="stMarkdownContainer"] p{font-size:1.14rem;line-height:1.65;color:#656577;max-width:41ch}
-.ri-brand{display:flex;align-items:center;justify-content:space-between;color:#656577;font-size:13px;gap:1rem}
-.ri-brand-name{display:flex;gap:10px;align-items:center;font-size:17px;font-weight:650;letter-spacing:-.035em;color:#20202c}
-.ri-mark{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;color:white;background:#6d4aff;font-size:27px;font-family:Georgia,serif;box-shadow:0 4px 12px #6d4aff24}
-.ri-brand-note{border:1px solid #e4e4ed;border-radius:30px;padding:7px 13px;background:#ffffffa0}
-.ri-art{position:relative;height:270px;margin-top:0;isolation:isolate}
-.ri-art:before{content:'';position:absolute;inset:0;background:radial-gradient(ellipse,#dfd7ff9c,transparent 68%);z-index:-1}
-.ri-art svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.ri-art path{stroke:#bcb0ef;stroke-width:1.2;fill:none;stroke-dasharray:4 6;animation:flow 26s linear infinite}
-.ri-art-node{position:absolute;background:#ffffffeb;border:1px solid #e4e1f0;border-radius:14px;padding:14px 18px;color:#30303f;font-size:14px;box-shadow:0 10px 30px #3f2c7510;display:flex;align-items:center;gap:12px}
-.ri-art-node b{font-weight:600}.ri-art-node span{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:#f0ecff;color:#6d4aff;font-size:18px}
-.ri-art .reviews{left:0;top:24px;transform:rotate(-5deg);animation:float 7s ease-in-out infinite}
-.ri-art .themes{right:0;top:107px;transform:rotate(4deg);animation:float 7s ease-in-out 1s infinite}
-.ri-art .decision{left:16%;bottom:9px;background:#6d4aff;color:white;border-color:#6d4aff;box-shadow:0 10px 34px #6d4aff30}
-.ri-art .decision span{background:#ffffff25;color:white}
-.ri-art-dot{position:absolute;left:50%;top:43%;width:10px;height:10px;background:#9177ff;border:3px solid #eee8ff;border-radius:50%;box-shadow:0 0 0 7px #ece6ff}
-[data-testid="stForm"]{background:#fff;border:1px solid #e4e4ed;border-radius:22px;padding:1.6rem 1.7rem;box-shadow:0 12px 40px #29204506}
-.stApp [data-testid="stWidgetLabel"],.stApp [data-testid="stWidgetLabel"] p{color:#363642!important;font-size:14px;font-weight:550}
-.stApp [data-testid="stTextInput"] [data-baseweb="input"]{background:#fafafd!important;border:1px solid #dcdce7!important;border-radius:12px;min-height:60px;transition:border-color .2s,box-shadow .2s}
-.stApp [data-testid="stTextInput"] [data-baseweb="base-input"]{background:transparent!important}
-.stApp [data-testid="stTextInput"] input{background:transparent!important;color:#20202c!important;-webkit-text-fill-color:#20202c!important;caret-color:#6d4aff!important;font-size:16px;padding:17px 16px;min-height:56px;opacity:1!important}
-.stApp [data-testid="stTextInput"] input::placeholder{-webkit-text-fill-color:#9292a3!important;color:#9292a3!important;opacity:1}
-.stApp [data-testid="stTextInput"] [data-baseweb="input"]:focus-within{border-color:#856bff!important;box-shadow:0 0 0 4px #6d4aff12}
-.stApp input::selection{background:#dcd2ff;color:#20202c}
-.stApp button:not([data-testid="stExpandSidebarButton"]){border:1px solid #e1e1ea!important;background:#fff!important;color:#454552!important;border-radius:11px;min-height:43px;transition:background .2s,box-shadow .2s,transform .2s,border-color .2s}
-.stApp button p{color:inherit!important;font-weight:550}
-.stApp button [data-testid="stMarkdownContainer"]{color:inherit!important}
-.stApp button:hover{background:#f3f0ff!important;border-color:#b9aaff!important;transform:translateY(-1px);box-shadow:0 5px 15px #6d4aff0c}
-.stApp button:active{transform:translateY(0)}
-.stApp button:focus-visible{outline:3px solid #b9aaff;outline-offset:3px}
-.stApp button[kind="primaryFormSubmit"],.stApp button[kind="primary"]{color:#fff!important;background:#6d4aff!important;border-color:#6d4aff!important;box-shadow:0 4px 12px #6d4aff24}
-.stApp button[kind="primaryFormSubmit"]:hover,.stApp button[kind="primary"]:hover{background:#5d3be9!important;box-shadow:0 6px 20px #6d4aff36}
-[data-testid="stForm"] button{margin-top:3px}
-[data-testid="stMetric"]{padding:12px 0 14px;border-bottom:1px solid #e4e4ed}
-[data-testid="stMetricLabel"],[data-testid="stMetricLabel"] p{color:#656577!important}
-[data-testid="stMetricValue"]{color:#20202c!important;font-weight:550;letter-spacing:-.045em}
-[data-testid="stExpander"]{border:1px solid #e4e4ed!important;background:#fff!important;border-radius:13px;transition:border-color .2s}
-[data-testid="stExpander"]:hover{border-color:#c3b7ef!important}
-[data-testid="stExpander"] summary,[data-testid="stExpander"] summary p{color:#30303f!important;font-weight:600}
-[data-testid="stExpanderDetails"]{color:#20202c!important}
-.stApp [data-testid="stAlert"]{background:#f0edf8!important;color:#39304f!important;border:1px solid #e0d8f7}
-.stApp [data-testid="stLinkButton"] a{background:#fff!important;color:#454552!important;border:1px solid #e1e1ea!important;border-radius:11px}
-.ri-copy{font-size:1.06rem;line-height:1.8;max-width:75ch;white-space:pre-wrap;overflow-wrap:anywhere;color:#363642}
-.ri-summary{border-left:3px solid #8c72f4;background:#f0ecff;padding:1.5rem 1.7rem;border-radius:0 16px 16px 0}
-.ri-quote{margin:1rem 0;border-left:2px solid #c7b9f6;padding:.8rem 1rem;background:#f8f6ff;color:#56506b;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
-.ri-action{font-size:1.1rem;font-weight:650;margin:1.1rem 0 .5rem;color:#20202c;letter-spacing:-.02em}
-.ri-preview{border:1px solid #e4e4ed;border-radius:18px;padding:1.2rem 1.5rem;background:#fff;color:#30303f}
-.ri-preview-head{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem;font-weight:650}
-.ri-preview-note{font-size:.86rem;color:#656577;margin:.5rem 0 1rem}
-.ri-preview article{padding:.9rem 0;border-top:1px solid #eeeef4}.ri-preview article p{margin:.35rem 0 0;line-height:1.65;overflow-wrap:anywhere}
-.ri-preview small{color:#656577}
-.ri-stage-preview{border:1px solid #e1daf5;border-radius:18px;background:#fff;padding:1.35rem 1.5rem;color:#363642}
-.ri-stage-preview h4{font-size:1.05rem;color:#3c315a;margin:0 0 .6rem;letter-spacing:-.02em}
-.ri-stage-preview p{line-height:1.65;margin:.5rem 0;overflow-wrap:anywhere}
-.ri-stage-stats{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
-.ri-stage-stats span{padding:6px 11px;border-radius:8px;background:#f3f0fc;color:#544374;font-size:13px}
-.ri-stage-note{font-size:13px;color:#656577}.ri-draft{border-left:3px solid #cab9fa;padding-left:1rem;margin:1rem 0}
-.ri-draft-label{font-size:12px;color:#806515;font-weight:600}
-.ri-compare{display:grid;grid-template-columns:1fr 1fr;gap:1rem;border-top:1px solid #eeeaf5;padding-top:.8rem;margin-top:1rem}
-.ri-compare small{color:#656577}.ri-compare p{font-size:14px;white-space:pre-wrap}.ri-match{font-size:13px;font-weight:600;color:#41694e}.ri-mismatch{font-size:13px;font-weight:600;color:#9a6240}
-@media(max-width:600px){.ri-stage-preview{padding:1.1rem}.ri-compare{grid-template-columns:1fr}}
-@keyframes float{50%{translate:0 -7px}}@keyframes flow{to{stroke-dashoffset:-140}}
-@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
-@media(max-width:800px){.ri-art{height:220px}.ri-art-node{font-size:12px;padding:10px}.ri-brand-note{display:none}}
-@media(max-width:600px){.stMainBlockContainer{padding:5rem 1.2rem 3rem}.st-key-hero{margin:1.5rem 0 .6rem}.st-key-hero [data-testid="stColumn"]:last-child{display:none}h1{font-size:2.9rem!important}.ri-art{display:none}[data-testid="stForm"]{padding:1.2rem;border-radius:18px}.ri-summary{padding:1.1rem}.ri-brand{font-size:12px}}
-</style>
-"""
+APP_CSS = "<style>" + Path(__file__).with_name("workspace.css").read_text(encoding="utf-8") + "</style>"
 
-BRAND_HTML = '<div class="ri-brand"><div class="ri-brand-name"><span class="ri-mark">”</span>Review Insights</div><span class="ri-brand-note">Яндекс Карты · анализ отзывов</span></div>'
-
-HERO_ART = """<div class="ri-art" aria-hidden="true">
-<svg viewBox="0 0 400 270" preserveAspectRatio="none"><path d="M95 55 C300 30 150 140 300 135 S250 225 140 235"/></svg>
-<div class="ri-art-node reviews"><span>☷</span><b>Отзывы гостей</b></div>
-<i class="ri-art-dot"></i>
-<div class="ri-art-node themes"><span>⌕</span><b>Темы и цитаты</b></div>
-<div class="ri-art-node decision"><span>↗</span><b>Понятные действия</b></div>
-</div>"""
+_BRAND = '<span class="ri-mark" aria-hidden="true">R</span><strong>Review Insights</strong>'
+AUTH_BRAND_HTML = f'<div class="ri-auth-brand">{_BRAND}</div>'
+SIDEBAR_HTML = f'<div class="ri-sidebar-brand">{_BRAND}</div>'
 
 
 @dataclass
@@ -139,7 +49,7 @@ class ProcessView:
 def render_process(view: ProcessView) -> str:
     """Isolated iframe: a real elapsed clock and animations, no external assets."""
     if view.cached:
-        return '<div style="font:15px Segoe UI,sans-serif;color:#6d4aff;padding:18px 0">📂 Сохранённый отчёт открыт · без повторного сбора и анализа</div>'
+        return '<div style="font:15px Segoe UI,sans-serif;color:#1a766d;padding:18px 0">📂 Сохранённый отчёт открыт · без повторного сбора и анализа</div>'
     steps = []
     for index, (icon, title, detail) in enumerate([
         ("🔎", "Сбор", "Получаем отзывы"),
@@ -173,16 +83,16 @@ def render_process(view: ProcessView) -> str:
 ol{display:grid;grid-template-columns:repeat(4,1fr);list-style:none;padding:0;margin:0 0 22px}
 li{position:relative;display:flex;gap:10px;align-items:center;color:#6a7c92}
 li:not(:last-child):after{content:'';position:absolute;left:42px;right:10px;top:18px;height:2px;background:#e2e9f2;z-index:0}
-li[data-state=done]:after{background:#6d4aff;transform-origin:left;animation:connect .55s ease-out}
+li[data-state=done]:after{background:#1a766d;transform-origin:left;animation:connect .55s ease-out}
 .node{position:relative;z-index:1;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#edf2f8;border:2px solid #e0e7f0;flex-shrink:0}
 li div{position:relative;z-index:1;background:white;padding-right:8px}strong{display:block;font-size:15px}small{display:block;font-size:11px;margin-top:3px}
-li[data-state=active],li[data-state=done]{color:#6d4aff}
-li[data-state=active] .node{border-color:#6d4aff;background:#f0ecff;animation:pulse 2s ease-in-out infinite}
-li[data-state=done] .node{border-color:#6d4aff;background:#f0ecff}
+li[data-state=active],li[data-state=done]{color:#1a766d}
+li[data-state=active] .node{border-color:#1a766d;background:#e8f4f0;animation:pulse 2s ease-in-out infinite}
+li[data-state=done] .node{border-color:#1a766d;background:#e8f4f0}
 li[data-state=error]{color:#ae343f}li[data-state=error] .node{border-color:#ae343f;background:#fff0f1}
 .status{display:flex;justify-content:space-between;gap:12px;align-items:start}.label{font-weight:650}.timer{font-variant-numeric:tabular-nums;white-space:nowrap;color:#656577;font-size:13px}
 p{color:#656577;font-size:13px;line-height:1.5;margin:7px 0 0}
-@keyframes pulse{50%{box-shadow:0 0 0 6px #6d4aff13}}@keyframes connect{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes pulse{50%{box-shadow:0 0 0 6px #1a766d13}}@keyframes connect{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:600px){.panel{padding:16px 12px}li{flex-direction:column;gap:6px;text-align:center}li div{padding:0}li small{display:none}li:not(:last-child):after{left:50%;right:-50%}strong{font-size:13px}ol{margin-bottom:18px}.status{flex-wrap:wrap}}
 </style></head><body><section class="panel" aria-label="Ход анализа"><ol>""" + "".join(steps) + f"""</ol>

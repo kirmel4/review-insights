@@ -14,7 +14,7 @@ BrowserMode = Literal["headed", "persistent"]
 def open_review_context(
     pw: Playwright, *, mode: BrowserMode, project_root: Path
 ) -> Iterator[BrowserContext]:
-    """Open an isolated visible browser context owned by this project."""
+    """Open the project profile in the background or a visible diagnostic context."""
     if mode not in {"headed", "persistent"}:
         raise ValueError("Unsupported browser mode")
 
@@ -35,7 +35,7 @@ def open_review_context(
             profile = root / ".browser-profile" / "yandex"
             profile.mkdir(parents=True, exist_ok=True)
             context = pw.chromium.launch_persistent_context(
-                str(profile), headless=False, **options
+                str(profile), channel="chromium", headless=True, **options
             )
         yield context
     finally:

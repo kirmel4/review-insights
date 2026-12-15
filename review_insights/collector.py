@@ -18,6 +18,7 @@ from playwright.sync_api import (
 
 from review_insights.browser_runtime import open_review_context
 from review_insights.config import (
+    BULK_MAX_REVIEWS,
     COLLECT_BROWSER_MODE,
     COLLECT_TIMEOUT_S,
     MAX_FALLBACK_PAGES,
@@ -428,8 +429,8 @@ def collect_reviews(
     on_snapshot: Callable[[CollectionResult], None] | None = None,
 ) -> CollectionResult:
     """Collect a bounded set of public reviews with the project's browser profile."""
-    if not 1 <= limit <= MAX_REVIEWS:
-        raise ValueError(f"limit must be between 1 and {MAX_REVIEWS}")
+    if not 1 <= limit <= BULK_MAX_REVIEWS:
+        raise ValueError(f"limit must be between 1 and {BULK_MAX_REVIEWS}")
     if timeout_s <= 0:
         raise ValueError("timeout_s must be positive")
 
@@ -583,7 +584,7 @@ def collect_reviews(
                 next_url = _next_page_url(page, org.org_id, current_page, visited_pages)
                 if (
                     next_url is not None
-                    and pages_opened < MAX_FALLBACK_PAGES
+                    and pages_opened < (MAX_FALLBACK_PAGES if limit <= MAX_REVIEWS else 25)
                     and time.monotonic() < deadline
                 ):
                     query = parse_qs(urlsplit(next_url).query)
@@ -632,8 +633,8 @@ def collect_reviews(
                     stop_reason = "exhausted"
                 else:
                     stop_reason = "no_new_reviews"
-                    if pages_opened >= MAX_FALLBACK_PAGES:
-                        warnings.append("Достигнут лимит пяти страниц; сбор может быть неполным.")
+                    if pages_opened >= (MAX_FALLBACK_PAGES if limit <= MAX_REVIEWS else 25):
+                        warnings.append("Достигнут лимит страниц; сбор может быть неполным.")
                 break
 
             return _make_result(

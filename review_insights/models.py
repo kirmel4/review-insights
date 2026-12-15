@@ -13,6 +13,7 @@ class StrictModel(BaseModel):
 class OrgRef(StrictModel):
     org_id: str
     url: str
+    source: Literal["yandex", "csv"] = "yandex"
 
 
 class Review(StrictModel):
@@ -95,6 +96,21 @@ class ReportBundle(StrictModel):
     analysis_seconds: float
     draft: ReportDraft
     warnings: list[str]
+
+
+class BatchResult(StrictModel):
+    reviews: list[Review]
+    draft: ReportDraft
+    analysis_seconds: float
+
+
+class BulkReport(StrictModel):
+    collection: CollectionResult
+    batches: list[BatchResult]
+    skipped_review_ids: list[str]
+    analysis_started_at: datetime
+    model_name: str
+    complete: bool
 
 
 class AnalysisPreview(StrictModel):

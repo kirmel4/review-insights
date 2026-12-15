@@ -2,6 +2,8 @@
 
 import re
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
+import ipaddress
 from zoneinfo import ZoneInfo
 
 from review_insights.models import (
@@ -112,7 +114,32 @@ def _display_datetime(value: datetime) -> str:
     return value.astimezone(_MOSCOW).strftime("%d.%m.%Y %H:%M МСК")
 
 
-def _checked_source_url(review: Review, org_id: str) -> str:
+def _checked_external_url(value: str) -> str:
+    if len(value) > 2048 or any(character.isspace() for character in value):
+        raise EvidenceValidationError("Некорректная ссылка на площадку отзывов.")
+    parts = urlsplit(value)
+    try:
+        invalid_port = parts.port not in (None, 443)
+    except ValueError as exc:
+        raise EvidenceValidationError("Некорректный порт в ссылке на площадку.") from exc
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or invalid_port:
+        raise EvidenceValidationError("Ссылка на площадку должна быть публичным HTTPS-адресом.")
+    host = parts.hostname.lower()
+    if host == "localhost" or host.endswith(".localhost") or "." not in host:
+        raise EvidenceValidationError("Ссылка на локальный адрес недопустима.")
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        if not address.is_global:
+            raise EvidenceValidationError("Ссылка на локальный адрес недопустима.")
+    return value
+
+
+def _checked_source_url(review: Review, org_id: str, source_kind: str = "yandex") -> str:
+    if source_kind == "csv":
+        return _checked_external_url(review.source_url)
     try:
         source = normalize_org_url(review.source_url)
     except UrlError as exc:
@@ -127,7 +154,8 @@ def _checked_source_url(review: Review, org_id: str) -> str:
 
 
 def _render_themes(
-    themes: list[Theme], reviews_by_id: dict[str, Review], org_id: str
+    themes: list[Theme], reviews_by_id: dict[str, Review], org_id: str,
+    source_kind: str = "yandex",
 ) -> list[str]:
     lines: list[str] = []
     if not themes:
@@ -149,7 +177,7 @@ def _render_themes(
         for evidence in theme.evidence:
             review = reviews_by_id[evidence.review_id]
             quote = _safe_markdown(evidence.quote)
-            source_url = _checked_source_url(review, org_id)
+            source_url = _checked_source_url(review, org_id, source_kind)
             lines.extend(
                 [
                     "",
@@ -164,16 +192,21 @@ def _render_themes(
 def render_markdown(bundle: ReportBundle) -> str:
     """Render a Russian report with checked source links and escaped model text."""
     validate_evidence(bundle.draft, bundle.analyzed_reviews)
-    try:
-        organization = normalize_org_url(bundle.collection.org.url)
-    except UrlError as exc:
-        raise EvidenceValidationError("В отчёте указана некорректная ссылка организации.") from exc
-    if organization.org_id != bundle.collection.org.org_id:
-        raise EvidenceValidationError("Ссылка отчёта ведёт на другую организацию.")
+    source_kind = bundle.collection.org.source
+    if source_kind == "yandex":
+        try:
+            organization = normalize_org_url(bundle.collection.org.url)
+        except UrlError as exc:
+            raise EvidenceValidationError("В отчёте указана некорректная ссылка организации.") from exc
+        if organization.org_id != bundle.collection.org.org_id:
+            raise EvidenceValidationError("Ссылка отчёта ведёт на другую организацию.")
+    else:
+        _checked_external_url(bundle.collection.org.url)
+        organization = bundle.collection.org
 
     reviews_by_id = {review.review_id: review for review in bundle.analyzed_reviews}
     for review in bundle.analyzed_reviews:
-        _checked_source_url(review, organization.org_id)
+        _checked_source_url(review, organization.org_id, source_kind)
 
     place_strengths = [
         theme
@@ -208,7 +241,7 @@ def render_markdown(bundle: ReportBundle) -> str:
         "",
         "## Данные сбора",
         "",
-        f"- Страница организации: [Открыть в Яндекс Картах](<{organization.url}>)",
+        f"- Страница организации: [Открыть источник](<{organization.url}>)",
         f"- Собрано: {_display_datetime(collection.collected_at)}",
         f"- Анализ начат: {_display_datetime(bundle.analysis_started_at)}",
         f"- Модель: `{_safe_markdown(bundle.model_name)}`",
@@ -247,11 +280,11 @@ def render_markdown(bundle: ReportBundle) -> str:
             "",
             "## Сильные стороны этого места",
             "",
-            *_render_themes(place_strengths, reviews_by_id, organization.org_id),
+            *_render_themes(place_strengths, reviews_by_id, organization.org_id, source_kind),
             "",
             "## Проблемы этого места",
             "",
-            *_render_themes(place_problems, reviews_by_id, organization.org_id),
+            *_render_themes(place_problems, reviews_by_id, organization.org_id, source_kind),
             "",
             "## О сети и других местах",
             "",
@@ -263,7 +296,7 @@ def render_markdown(bundle: ReportBundle) -> str:
                 [
                     "### Сеть или другое место",
                     "",
-                    *_render_themes(network_themes, reviews_by_id, organization.org_id),
+                    *_render_themes(network_themes, reviews_by_id, organization.org_id, source_kind),
                     "",
                 ]
             )
@@ -272,7 +305,7 @@ def render_markdown(bundle: ReportBundle) -> str:
                 [
                     "### Привязка к месту неясна",
                     "",
-                    *_render_themes(unclear_themes, reviews_by_id, organization.org_id),
+                    *_render_themes(unclear_themes, reviews_by_id, organization.org_id, source_kind),
                 ]
             )
     else:

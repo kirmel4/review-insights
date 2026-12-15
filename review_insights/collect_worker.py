@@ -86,7 +86,7 @@ def _parse_request(raw: str) -> tuple[OrgRef, int, int, Path]:
     result_path = Path(payload["result_path"])
     if not result_path.is_absolute() or not result_path.parent.is_dir():
         raise ValueError("result path must be inside an existing private directory")
-    if not 1 <= payload["limit"] <= 200 or not 1 <= payload["timeout_s"] <= 60:
+    if not 1 <= payload["limit"] <= 1000 or not 1 <= payload["timeout_s"] <= 180:
         raise ValueError("limits outside supported bounds")
     return org, payload["limit"], payload["timeout_s"], result_path
 

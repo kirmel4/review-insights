@@ -97,11 +97,13 @@ def _classify_cli_failure(stderr_path: Path) -> Exception:
     return ModelResponseError("Codex завершил анализ с ошибкой.")
 
 
-def run_codex_json(prompt: str, schema: dict, timeout_s: int = LLM_TIMEOUT_S) -> dict:
+def run_codex_json(
+    prompt: str, schema: dict, timeout_s: int = LLM_TIMEOUT_S, *, model_name: str | None = None,
+) -> dict:
     """Run one isolated Codex CLI request and parse only its final JSON file."""
     _validate_strict_schema(schema)
     codex_bin = _find_codex_binary()
-    model_name = os.environ.get("MODEL_NAME", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    model_name = model_name or os.environ.get("MODEL_NAME", DEFAULT_MODEL).strip() or DEFAULT_MODEL
     child_env = _codex_environment()
 
     with tempfile.TemporaryDirectory(prefix="review-insights-codex-") as directory:
@@ -236,6 +238,7 @@ def analyze_reviews(
     *,
     progress: Callable[[str], None] | None = None,
     insight: Callable[[AnalysisPreview], None] | None = None,
+    model_name: str | None = None,
 ) -> ReportDraft:
     """Generate one evidence-checked draft and allow one format-only repair."""
     schema = ReportDraft.model_json_schema()
@@ -255,7 +258,8 @@ def analyze_reviews(
         )
         draft: ReportDraft | None = None
         try:
-            payload = run_codex_json(prompt, schema, timeout_s=LLM_TIMEOUT_S)
+            settings = {"model_name": model_name} if model_name is not None else {}
+            payload = run_codex_json(prompt, schema, timeout_s=LLM_TIMEOUT_S, **settings)
             if progress is not None:
                 progress("Проверяем цитаты и ссылки…")
             draft = ReportDraft.model_validate(payload)

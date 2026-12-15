@@ -41,6 +41,21 @@ def test_url_longer_than_limit_is_rejected():
         normalize_org_url("https://yandex.ru/maps/org/a/123/" + "x" * 2048)
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("https://yandex.ru/maps/org/kane/233969311737/?mode=search&sctx=" + "Z" * 2500,
+         "https://yandex.ru/maps/org/kane/233969311737/reviews/"),
+        ("https://yandex.ru/maps/org/kane/233969311737",
+         "https://yandex.ru/maps/org/kane/233969311737/reviews/"),
+        ("https://yandex.ru/maps/org/fo_x/23779856045/",
+         "https://yandex.ru/maps/org/fo_x/23779856045/reviews/"),
+    ],
+)
+def test_maps_card_links_with_or_without_search_parameters(source, expected):
+    assert normalize_org_url(source).url == expected
+
+
 def test_yandex_com_and_www_are_accepted_and_canonicalized():
     ref = normalize_org_url("https://www.yandex.com/maps/org/a/123")
     assert ref.url == "https://yandex.ru/maps/org/a/123/reviews/"

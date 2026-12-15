@@ -340,7 +340,7 @@ def test_collect_uses_project_persistent_profile(monkeypatch, tmp_path):
 
     assert result.stop_reason == "rate_limited"
     assert seen["path"] == (tmp_path / ".browser-profile" / "yandex").resolve()
-    assert seen["options"]["headless"] is False
+    assert seen["options"]["headless"] is True
     assert context.closed
 
 

@@ -12,12 +12,19 @@ from typing import Callable
 
 from review_insights import report_store
 from review_insights.config import (
+    BULK_MAX_REVIEWS,
+    BULK_COLLECT_TIMEOUT_S,
     COLLECT_PARENT_TIMEOUT_S,
     COLLECT_TIMEOUT_S,
     DEFAULT_MODEL,
+    DEFAULT_QUICK_MODEL,
     MAX_ANALYSIS_REVIEWS,
     MAX_REVIEWS,
     MIN_REVIEWS_FOR_NORMAL_REPORT,
+    QUICK_ANALYSIS_LIMIT,
+    QUICK_COLLECT_LIMIT,
+    QUICK_COLLECT_TIMEOUT_S,
+    QUICK_INPUT_CHARS,
 )
 from review_insights.llm import analyze_reviews
 from review_insights.models import (
@@ -126,9 +133,12 @@ def _save_collection_diagnostic(stderr_path: Path, org: OrgRef, exit_code: int, 
 
 
 def run_collection(
-    org: OrgRef, *, preview: Callable[[CollectionResult], None] | None = None
+    org: OrgRef, *, preview: Callable[[CollectionResult], None] | None = None,
+    limit: int = MAX_REVIEWS, timeout_s: int = COLLECT_TIMEOUT_S,
 ) -> CollectionResult:
     """Run the browser worker in a bounded child process with private snapshots."""
+    if not 1 <= limit <= BULK_MAX_REVIEWS or not 1 <= timeout_s <= BULK_COLLECT_TIMEOUT_S:
+        raise ValueError("Unsupported collection limit or timeout")
     project_root = Path(__file__).resolve().parents[1]
     # Windows descendants can briefly hold inherited stderr after worker shutdown.
     # Best-effort teardown must not replace a valid snapshot or the source error.
@@ -140,8 +150,8 @@ def run_collection(
         stderr_path = private_dir / "worker.stderr"
         request = {
             "url": org.url,
-            "limit": MAX_REVIEWS,
-            "timeout_s": COLLECT_TIMEOUT_S,
+            "limit": limit,
+            "timeout_s": timeout_s,
             "result_path": str(result_path),
         }
         last_count = -1
@@ -159,7 +169,7 @@ def run_collection(
                 [sys.executable, "-m", "review_insights.collect_worker"],
                 stdin_text=json.dumps(request, ensure_ascii=False),
                 cwd=project_root,
-                timeout_s=COLLECT_PARENT_TIMEOUT_S,
+                timeout_s=COLLECT_PARENT_TIMEOUT_S if timeout_s == COLLECT_TIMEOUT_S else timeout_s + 5,
                 env=_collection_environment(),
                 stderr_path=stderr_path,
                 **({"on_tick": publish_snapshot} if preview is not None else {}),
@@ -216,19 +226,27 @@ def run_pipeline(
     url: str, progress: Callable[[str], None] | None = None,
     *, preview: Callable[[CollectionResult], None] | None = None,
     insight: Callable[[AnalysisPreview], None] | None = None,
+    quick: bool = False,
 ) -> ReportBundle:
     """Collect, select, analyze, validate, and package one organization's report."""
     org = normalize_org_url(url)
     if progress is not None:
         progress("Собираем отзывы…")
-    collection = run_collection(org, **({"preview": preview} if preview is not None else {}))
+    collection_options = {"preview": preview} if preview is not None else {}
+    if quick:
+        collection_options.update(limit=QUICK_COLLECT_LIMIT, timeout_s=QUICK_COLLECT_TIMEOUT_S)
+    collection = run_collection(org, **collection_options)
     if preview is not None:
         preview(collection)
     if not collection.reviews:
         raise CollectionError("Не удалось получить текстовые отзывы для анализа.")
 
-    eligible_reviews = select_analysis_reviews(collection.reviews)
-    selected = eligible_reviews[:MAX_ANALYSIS_REVIEWS]
+    analysis_limit = QUICK_ANALYSIS_LIMIT if quick else MAX_ANALYSIS_REVIEWS
+    if quick:
+        eligible_reviews = select_analysis_reviews(collection.reviews, char_budget=QUICK_INPUT_CHARS)
+    else:
+        eligible_reviews = select_analysis_reviews(collection.reviews)
+    selected = eligible_reviews[:analysis_limit]
     if not selected:
         raise CollectionError(
             "После отбора не осталось целых отзывов в пределах лимита текста."
@@ -239,9 +257,9 @@ def run_pipeline(
         warnings.append(
             f"Собрано {len(collection.reviews)}, проанализировано {len(selected)}"
         )
-    if len(eligible_reviews) > MAX_ANALYSIS_REVIEWS:
+    if len(eligible_reviews) > analysis_limit:
         warnings.append(
-            f"Лимит одного анализа — {MAX_ANALYSIS_REVIEWS} отзывов; отобраны самые новые по известным датам."
+            f"Лимит этого анализа — {analysis_limit} отзывов. При отборе приоритет у самых новых отзывов с известной датой."
         )
     if len(selected) < MIN_REVIEWS_FOR_NORMAL_REPORT:
         warnings.append(
@@ -260,15 +278,20 @@ def run_pipeline(
     started = perf_counter()
     if insight is not None:
         insight(AnalysisPreview(stage="analysis", selected_reviews=selected))
-    draft = analyze_reviews(collection, selected, progress=progress,
-                            **({"insight": insight} if insight is not None else {}))
+    analysis_options = {"insight": insight} if insight is not None else {}
+    if quick:
+        model_name = os.environ.get("QUICK_MODEL_NAME", "").strip() or DEFAULT_QUICK_MODEL
+        analysis_options["model_name"] = model_name
+    else:
+        model_name = os.environ.get("MODEL_NAME", "").strip() or DEFAULT_MODEL
+    draft = analyze_reviews(collection, selected, progress=progress, **analysis_options)
     analysis_seconds = perf_counter() - started
     validate_evidence(draft, selected)
 
     return ReportBundle(
         collection=collection,
         analyzed_reviews=selected,
-        model_name=os.environ.get("MODEL_NAME", DEFAULT_MODEL).strip() or DEFAULT_MODEL,
+        model_name=model_name,
         analysis_started_at=analysis_started_at,
         analysis_seconds=analysis_seconds,
         draft=draft,
@@ -283,11 +306,13 @@ def get_report(
     progress: Callable[[str], None] | None = None,
     preview: Callable[[CollectionResult], None] | None = None,
     insight: Callable[[AnalysisPreview], None] | None = None,
+    root: Path | None = None,
+    quick: bool = False,
 ) -> tuple[ReportBundle, bool]:
     """Use a fresh local report unless the caller explicitly requests an update."""
     org = normalize_org_url(url)
     if not refresh:
-        saved = report_store.load_saved_report(org.org_id)
+        saved = report_store.load_saved_report(org.org_id, **({"root": root} if root is not None else {}))
         if saved is not None and report_store.is_fresh_report(
             saved, datetime.now(timezone.utc)
         ):
@@ -295,7 +320,8 @@ def get_report(
 
     bundle = run_pipeline(
         org.url, progress=progress, **({"preview": preview} if preview is not None else {}),
-        **({"insight": insight} if insight is not None else {})
+        **({"insight": insight} if insight is not None else {}),
+        **({"quick": True} if quick else {}),
     )
-    report_store.save_report(bundle)
+    report_store.save_report(bundle, **({"root": root} if root is not None else {}))
     return bundle, False

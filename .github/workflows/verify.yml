@@ -45,7 +45,11 @@ jobs:
         run: |
           docker compose up --no-build -d
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8503/_stcore/health; then exit 0; fi
+            if curl --fail --silent http://127.0.0.1:8503/_stcore/health; then
+              curl --fail --silent --show-error http://127.0.0.1:8503/ | grep -q '<title>Review Insights</title>'
+              curl --fail --silent --show-error http://127.0.0.1:8503/api/session | python3 -c 'import json, sys; assert json.load(sys.stdin)["user"] is None'
+              exit 0
+            fi
             sleep 2
           done
           exit 1
