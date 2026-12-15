@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
   ArrowUp, BarChart3, Check, ChevronDown, Download, ExternalLink, FileText,
-  Layers, LoaderCircle, LogOut, Menu, Plus, Trash2, X,
+  Cross, Layers, LoaderCircle, LogOut, MapPin, Menu, Minus, Plus, Star, Store, Trash2, Utensils, X,
 } from "lucide-react";
 import "./styles.css";
 
@@ -162,10 +162,12 @@ function Progress({ job }) {
   </section>;
 }
 
-function Themes({ title, themes }) {
+function Themes({ title, themes, tone }) {
   if (!themes.length) return null;
-  return <section className="themes">
-    <h3>{title}</h3>
+  return <section className="themes" data-tone={tone}>
+    <h3>{tone && <span className="theme-sign" aria-hidden="true">
+      {tone === "positive" ? <Plus size={14} /> : <Minus size={14} />}
+    </span>}{title}</h3>
     {[...themes].sort((a, b) => b.supporting_review_ids.length - a.supporting_review_ids.length).map((theme) =>
       <details className="theme" key={theme.theme_id}>
         <summary><span>{theme.title}</span><b title="Подтверждающих отзывов">{new Set(theme.supporting_review_ids).size}</b>
@@ -185,8 +187,8 @@ function Overview({ part }) {
   return <>
     <p className="summary">{part.summary}</p>
     <div className="theme-grid">
-      <Themes title="Что хвалят" themes={part.themes.filter((theme) => theme.scope === "place" && theme.kind === "strength")} />
-      <Themes title="На что жалуются" themes={part.themes.filter((theme) => theme.scope === "place" && theme.kind === "problem")} />
+      <Themes title="Что хвалят" tone="positive" themes={part.themes.filter((theme) => theme.scope === "place" && theme.kind === "strength")} />
+      <Themes title="На что жалуются" tone="negative" themes={part.themes.filter((theme) => theme.scope === "place" && theme.kind === "problem")} />
     </div>
     <Themes title="О сети и других филиалах" themes={part.themes.filter((theme) => theme.scope === "network_or_other")} />
     <Themes title="Без привязки к филиалу" themes={part.themes.filter((theme) => theme.scope === "unclear")} />
@@ -204,25 +206,43 @@ function Recommendations({ part }) {
   </div>;
 }
 
+function ReportHeader({ report }) {
+  const place = `${report.category || ""} ${report.title || ""}`.toLowerCase();
+  const PlaceIcon = /аптек|pharmacy/.test(place) ? Cross
+    : /ресторан|кафе|кофейн|restaurant|cafe/.test(place) ? Utensils
+    : /магазин|магаз|store/.test(place) ? Store : MapPin;
+  const rating = report.rating == null ? null : number.format(report.rating);
+  return <header className="report-header">
+    <div className="place-heading">
+      <div className="place-icon" aria-hidden="true"><PlaceIcon size={28} strokeWidth={1.7} /></div>
+      <div className="place-info">
+        <div className="place-title">
+          <h1>{report.title}</h1>
+          {rating !== null && <span className="place-rating" title="Оценка на Яндекс Картах"
+            aria-label={`Оценка на Яндекс Картах: ${rating} из 5`}>
+            <Star size={15} aria-hidden="true" /> {rating}
+          </span>}
+        </div>
+        <p className="place-address">{report.address || (
+          <a href={report.url} target="_blank" rel="noreferrer">Адрес на Яндекс Картах</a>
+        )}</p>
+      </div>
+    </div>
+    <div className="report-actions">
+      <a className="icon-btn" href={report.url} target="_blank" rel="noreferrer" aria-label="Карточка организации" title="Карточка организации"><ExternalLink size={19} /></a>
+      <a className="icon-btn" href={reportPath(report) + "/download"} aria-label="Скачать отчёт" title="Скачать отчёт"><Download size={19} /></a>
+    </div>
+  </header>;
+}
+
 function Report({ report, start, working }) {
   const [section, setSection] = useState("overview");
   const [batch, setBatch] = useState(0);
   const part = report.parts[batch] || report.parts[0];
   const tabs = [["overview", "Обзор"], ["recommendations", "Рекомендации"], ["details", "Данные"]];
   if (report.kind === "bulk") tabs.push(["trends", "Темы во времени"]);
-  const stats = [[number.format(report.analyzed), "В анализе"], [number.format(report.collected), "Собрано"],
-    [report.rating == null ? "—" : number.format(report.rating), "Оценка на Картах"]];
   return <article className="report rise">
-    <header className="report-header">
-      <div><h1>{report.title}</h1><p>{date.format(new Date(report.collected_at))} МСК</p></div>
-      <div className="report-actions">
-        <a className="icon-btn" href={report.url} target="_blank" rel="noreferrer" aria-label="Карточка организации" title="Карточка организации"><ExternalLink size={19} /></a>
-        <a className="icon-btn" href={reportPath(report) + "/download"} aria-label="Скачать отчёт" title="Скачать отчёт"><Download size={19} /></a>
-      </div>
-    </header>
-    <div className="stats">
-      {stats.map(([value, name]) => <div key={name}><strong>{value}</strong><span>{name}</span></div>)}
-    </div>
+    <ReportHeader report={report} />
     {!report.complete && <div className="notice">
       Полный анализ можно продолжить с сохранённой части.
       <button className="secondary" disabled={working} onClick={() => start(report.url, "bulk")}>Продолжить</button>
@@ -244,6 +264,8 @@ function Report({ report, start, working }) {
       {section === "recommendations" && part && <Recommendations part={part} />}
       {section === "details" && <>
         <dl className="facts">
+          <div><dt>Дата сбора</dt><dd>{date.format(new Date(report.collected_at))} МСК</dd></div>
+          <div><dt>Проанализировано</dt><dd>{number.format(report.analyzed)} из {number.format(report.collected)} собранных</dd></div>
           <div><dt>Период отзывов</dt><dd>{report.period?.join(" — ") || "Не указан"}</dd></div>
           <div><dt>Отзывов на карточке</dt><dd>{report.source_review_count == null ? "—" : number.format(report.source_review_count)}</dd></div>
           <div><dt>Модель</dt><dd>{report.model}</dd></div>

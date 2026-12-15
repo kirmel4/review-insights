@@ -33,6 +33,10 @@ def load_fixture(pw_page, name="reviews.html"):
 
 def test_metadata_uses_organization_rating_instead_of_review_rating(pw_page):
     page = load_fixture(pw_page)
+    page.locator("body").evaluate("""body => body.insertAdjacentHTML('beforeend',
+        '<meta itemprop="addressLocality" content="Москва">' +
+        '<meta itemprop="streetAddress" content="ул. Лесная, 10">' +
+        '<span class="business-categories-view__category">Кафе</span>')""")
     metadata = extract_page_metadata(page)
     reviews, skipped = extract_page_reviews(page, ORG, ORG.url)
 
@@ -41,6 +45,8 @@ def test_metadata_uses_organization_rating_instead_of_review_rating(pw_page):
         "source_review_count": 3,
         "source_rating_count": 10,
         "source_rating": 4.2,
+        "org_address": "Москва, ул. Лесная, 10",
+        "org_category": "Кафе",
     }
     assert skipped == 0
     assert reviews[0].rating == 5

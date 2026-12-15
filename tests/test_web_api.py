@@ -27,6 +27,8 @@ class Client(AsyncHTTPTestCase):
 def test_web_jobs_reports_and_deletion_use_the_signed_in_account(monkeypatch, tmp_path, valid_bundle):
     monkeypatch.setenv("ARTIFACTS_DIR", str(tmp_path))
     other_user = auth.register("two", "sample password 123")
+    valid_bundle.collection.org_address = "Москва, ул. Лесная, 10"
+    valid_bundle.collection.org_category = "Кафе"
     org = valid_bundle.collection.org
 
     def save(url, *, root, progress, quick):
@@ -62,7 +64,10 @@ def check_account_isolation(valid_bundle, other_user):
         path = f"/api/reports/quick/{org.org_id}"
         report = client.request(path, cookie=first)
         assert report.code == 200
-        assert json.loads(report.body)["parts"][0]["summary"] == valid_bundle.draft.summary
+        data = json.loads(report.body)
+        assert data["parts"][0]["summary"] == valid_bundle.draft.summary
+        assert data["address"] == valid_bundle.collection.org_address
+        assert data["category"] == valid_bundle.collection.org_category
         assert client.request(path, cookie=second).code == 404
         assert client.request(path + "/download", cookie=first).headers["Content-Disposition"].endswith('.md"')
         other_file = report_store.save_report(valid_bundle, root=auth.reports_dir(other_user))

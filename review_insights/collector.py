@@ -76,6 +76,32 @@ def _first_global_meta(page: Page, itemprop: str) -> str | None:
     return None
 
 
+def _card_text(page: Page, selector: str, limit: int) -> str | None:
+    values = page.locator(selector).evaluate_all(
+        "nodes => nodes.filter(node => !node.closest('.business-review-view'))"
+        ".map(node => node.getAttribute('content') || node.textContent || '')"
+    )
+    for value in values:
+        normalized = normalize_text(value)
+        if 0 < len(normalized) <= limit:
+            return normalized
+    return None
+
+
+def extract_card_details(page: Page) -> dict[str, str | None]:
+    """Read address and category from the organization card."""
+    address = _card_text(page, ".business-contacts-view__address-link, .orgpage-header-view__address", 300)
+    if not address:
+        street = _card_text(page, '[itemprop="streetAddress"]', 250)
+        locality = _card_text(page, '[itemprop="addressLocality"]', 80)
+        if street:
+            address = f"{locality}, {street}" if locality and locality.casefold() not in street.casefold() else street
+            if len(address) > 300:
+                address = street
+    category = _card_text(page, '.business-categories-view__category, [itemprop="category"]', 120)
+    return {"org_address": address, "org_category": category}
+
+
 def extract_page_metadata(page: Page) -> dict:
     """Read the organization label and aggregate counters, excluding card metadata."""
     name_locator = page.locator("h1.orgpage-header-view__header").first
@@ -94,6 +120,7 @@ def extract_page_metadata(page: Page) -> dict:
         "source_review_count": _parse_count(_first_global_meta(page, "reviewCount")),
         "source_rating_count": _parse_count(_first_global_meta(page, "ratingCount")),
         "source_rating": source_rating,
+        **extract_card_details(page),
     }
 
 
@@ -411,6 +438,8 @@ def _make_result(
     return CollectionResult(
         org=org,
         org_name=metadata.get("org_name", ""),
+        org_address=metadata.get("org_address"),
+        org_category=metadata.get("org_category"),
         collected_at=datetime.now(timezone.utc),
         source_review_count=metadata.get("source_review_count"),
         source_rating_count=metadata.get("source_rating_count"),
@@ -637,6 +666,19 @@ def collect_reviews(
                         warnings.append("Достигнут лимит страниц; сбор может быть неполным.")
                 break
 
+            if collected and not metadata.get("org_address") and stop_reason in {"limit", "exhausted", "no_new_reviews"}:
+                # The address is sometimes present only on the Overview tab.
+                try:
+                    overview = page.goto(
+                        org.url.removesuffix("reviews/"),
+                        wait_until="domcontentloaded",
+                        timeout=_remaining_ms(deadline, 2500),
+                    )
+                    if (overview and overview.ok and is_same_org_url(page.url, org.org_id)
+                            and not _page_is_challenge(page)):
+                        metadata = _merge_metadata(metadata, extract_card_details(page))
+                except PlaywrightError:
+                    pass
             return _make_result(
                 org, metadata, list(collected.values()), stop_reason, sort_mode, warnings
             )

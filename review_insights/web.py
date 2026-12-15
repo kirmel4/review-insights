@@ -92,6 +92,7 @@ def report_payload(report, kind):
                    for _, reviews, _ in batches for review in reviews if review.published_at)
     return dict(
         title=collection.org_name, url=collection.org.url, id=collection.org.org_id, kind=kind,
+        address=collection.org_address, category=collection.org_category,
         collected_at=collection.collected_at.isoformat(), collected=len(collection.reviews),
         analyzed=sum(part["count"] for part in result_parts), rating=collection.source_rating,
         source_review_count=collection.source_review_count, source_rating_count=collection.source_rating_count,

@@ -28,6 +28,8 @@ class Review(StrictModel):
 class CollectionResult(StrictModel):
     org: OrgRef
     org_name: str
+    org_address: str | None = Field(default=None, max_length=300)
+    org_category: str | None = Field(default=None, max_length=120)
     collected_at: datetime
     source_review_count: int | None
     source_rating_count: int | None
