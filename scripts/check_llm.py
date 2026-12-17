@@ -1,9 +1,10 @@
-"""Make one minimal real Codex subscription smoke request."""
+"""Check access to the configured Codex models."""
 
-import time
+import argparse
 import os
+import time
 
-from review_insights.config import DEFAULT_MODEL
+from review_insights.config import DEFAULT_MODEL, DEFAULT_QUICK_MODEL
 from review_insights.llm import run_codex_json
 
 
@@ -16,12 +17,11 @@ _SCHEMA = {
 _PROMPT = "Верни только JSON с ok=true. Не используй инструменты."
 
 
-def main() -> int:
-    model_name = os.environ.get("MODEL_NAME", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+def check_model(model_name: str) -> int:
     started = time.perf_counter()
     ok = False
     try:
-        response = run_codex_json(_PROMPT, _SCHEMA)
+        response = run_codex_json(_PROMPT, _SCHEMA, model_name=model_name)
         ok = type(response.get("ok")) is bool and response["ok"] is True
     except Exception:
         # The smoke command prints status only; private CLI diagnostics stay in temp files.
@@ -33,5 +33,17 @@ def main() -> int:
     return 0 if ok else 1
 
 
+def main(*, both: bool = False) -> int:
+    full = os.environ.get("MODEL_NAME", "").strip() or DEFAULT_MODEL
+    result = check_model(full)
+    if both:
+        quick = os.environ.get("QUICK_MODEL_NAME", "").strip() or DEFAULT_QUICK_MODEL
+        if quick != full:
+            result = max(result, check_model(quick))
+    return result
+
+
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--both", action="store_true", help="Also check the quick analysis model")
+    raise SystemExit(main(both=parser.parse_args().both))

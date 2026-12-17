@@ -9,7 +9,7 @@ services:
       - "127.0.0.1:${APP_PORT:-8503}:8502"
     environment:
       MODEL_NAME: ${MODEL_NAME:-gpt-6.1-sol}
-      QUICK_MODEL_NAME: ${QUICK_MODEL_NAME:-}
+      QUICK_MODEL_NAME: ${QUICK_MODEL_NAME:-gpt-6.1-terra}
       CODEX_HOME: /home/app/.codex
       CODEX_BIN: /usr/local/bin/codex
       ARTIFACTS_DIR: /app/artifacts
