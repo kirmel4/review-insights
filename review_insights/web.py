@@ -18,7 +18,6 @@ from review_insights.models import (
     CollectionError, EvidenceValidationError, ModelAccessError, ModelResponseError,
     ModelTimeoutError, UrlError,
 )
-from review_insights.openai_api import configure_llm
 from review_insights.reporting import render_markdown
 from review_insights.urls import MAX_ORG_URL_CHARS, normalize_org_url
 
@@ -281,7 +280,6 @@ def create_app():
 
 
 async def serve(port, address):
-    configure_llm()
     if not (DIST / "index.html").is_file():
         raise SystemExit("Сначала соберите интерфейс: npm ci && npm run build (в каталоге frontend).")
     create_app().listen(port, address=address, max_body_size=16_384, xheaders=True)

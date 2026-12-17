@@ -12,7 +12,6 @@ from zoneinfo import ZoneInfo
 import streamlit as st
 import streamlit.components.v1 as components
 
-from review_insights.openai_api import configure_llm
 from review_insights import auth, bulk, service
 from review_insights.config import LLM_TIMEOUT_S
 from review_insights.models import (
@@ -634,7 +633,6 @@ def _render_compare_view(bulk_root: Path | None) -> None:
 
 
 def main() -> None:
-    configure_llm()
     st.set_page_config(page_title="Что говорят об организации", page_icon="💬", layout="wide")
     _state_defaults()
     st.html(APP_CSS)
