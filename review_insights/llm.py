@@ -1,4 +1,4 @@
-"""Use an already authenticated Codex CLI to return grounded JSON reports."""
+"""Use Codex CLI or the OpenAI API to return grounded JSON reports."""
 
 import json
 import os
@@ -28,6 +28,7 @@ from review_insights.models import (
     ReportDraft,
     Review,
 )
+from review_insights.openai_api import request_json
 from review_insights.processes import run_child
 from review_insights.prompts import build_prompt
 from review_insights.reporting import validate_evidence
@@ -100,10 +101,12 @@ def _classify_cli_failure(stderr_path: Path) -> Exception:
 def run_codex_json(
     prompt: str, schema: dict, timeout_s: int = LLM_TIMEOUT_S, *, model_name: str | None = None,
 ) -> dict:
-    """Run one isolated Codex CLI request and parse only its final JSON file."""
+    """Request a validated JSON object from the configured provider."""
     _validate_strict_schema(schema)
-    codex_bin = _find_codex_binary()
     model_name = model_name or os.environ.get("MODEL_NAME", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    if os.getenv("LLM_PROVIDER", "codex") == "openai":
+        return request_json(prompt, schema, model_name, timeout_s)
+    codex_bin = _find_codex_binary()
     child_env = _codex_environment()
 
     with tempfile.TemporaryDirectory(prefix="review-insights-codex-") as directory:

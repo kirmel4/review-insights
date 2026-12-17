@@ -1,10 +1,11 @@
-"""Check access to the configured Codex models."""
+"""Check access to the configured models."""
 
 import argparse
 import os
 import time
 
 from review_insights.config import DEFAULT_MODEL, DEFAULT_QUICK_MODEL
+from review_insights.openai_api import configure_llm
 from review_insights.llm import run_codex_json
 
 
@@ -44,6 +45,7 @@ def main(*, both: bool = False) -> int:
 
 
 if __name__ == "__main__":
+    configure_llm()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--both", action="store_true", help="Also check the quick analysis model")
     raise SystemExit(main(both=parser.parse_args().both))
