@@ -16,6 +16,7 @@ UI_ACTION_TIMEOUT_MS = 3_000
 SCROLL_WAIT_MS = 4_000
 MAX_FALLBACK_PAGES = 5
 COLLECT_BROWSER_MODE = "persistent"
+COLLECT_HTTP_FIRST = True
 # Real 50-review reports exceeded two minutes; bound each response at five.
 LLM_TIMEOUT_S = 300
 MAX_REPAIR_ATTEMPTS = 1

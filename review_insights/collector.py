@@ -7,7 +7,9 @@ from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.request import urlopen
 
 from playwright.sync_api import (
     Error as PlaywrightError,
@@ -20,6 +22,7 @@ from review_insights.browser_runtime import open_review_context
 from review_insights.config import (
     BULK_MAX_REVIEWS,
     COLLECT_BROWSER_MODE,
+    COLLECT_HTTP_FIRST,
     COLLECT_TIMEOUT_S,
     MAX_FALLBACK_PAGES,
     MAX_REVIEWS,
@@ -42,6 +45,86 @@ _TEXT_SELECTOR = ".business-review-view__body .spoiler-view__text-container"
 _BODY_SELECTOR = ".business-review-view__body"
 _EXPAND_SELECTOR = ".business-review-view__expand"
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+HTTP_PAGE_LIMIT_BYTES = 4_000_000
+
+
+def _collect_reviews_http(
+    org: OrgRef, limit: int, timeout_s: int,
+    on_snapshot: Callable[[CollectionResult], None] | None,
+) -> CollectionResult:
+    """Read Yandex's public server-rendered review pages without loading site scripts."""
+    deadline = time.monotonic() + timeout_s
+    metadata: dict = {"org_name": "", "source_review_count": None,
+                      "source_rating_count": None, "source_rating": None}
+    collected: dict[str, Review] = {}
+    warnings: list[str] = []
+    stop_reason = "no_new_reviews"
+    page_limit = MAX_FALLBACK_PAGES if limit <= MAX_REVIEWS else 25
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        try:
+            context = browser.new_context(java_script_enabled=False, locale="ru-RU")
+            context.route("**/*", lambda route: route.abort())
+            page = context.new_page()
+            for number in range(1, page_limit + 1):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    stop_reason = "deadline"
+                    break
+                source_url = org.url if number == 1 else f"{org.url}?page={number}"
+                try:
+                    with urlopen(source_url, timeout=min(15, remaining)) as response:
+                        if not is_same_org_url(response.url, org.org_id):
+                            raise CollectionError("Яндекс Карты перенаправили запрос на другую организацию.")
+                        html = response.read(HTTP_PAGE_LIMIT_BYTES + 1)
+                        if len(html) > HTTP_PAGE_LIMIT_BYTES:
+                            warnings.append("Страница отзывов превысила допустимый размер.")
+                            stop_reason = "load_error"
+                            break
+                except HTTPError as error:
+                    reason, warning = _http_status_failure(error) or ("load_error", "Не удалось загрузить страницу отзывов.")
+                    stop_reason = reason
+                    warnings.append(warning)
+                    break
+                except (URLError, TimeoutError, OSError):
+                    stop_reason = "deadline" if time.monotonic() >= deadline else "load_error"
+                    warnings.append("Не удалось загрузить страницу отзывов с Яндекс Карт.")
+                    break
+
+                page.set_content(html.decode("utf-8", errors="replace"), wait_until="domcontentloaded",
+                                 timeout=max(1, min(10_000, _remaining_ms(deadline, 10_000))))
+                if _page_is_challenge(page):
+                    stop_reason = "blocked"
+                    warnings.append("Яндекс Карты запросили проверку посетителя.")
+                    break
+                metadata = _merge_metadata(metadata, extract_page_metadata(page))
+                if page.locator(_CARD_SELECTOR).count() == 0:
+                    stop_reason = "exhausted" if number > 1 or metadata.get("source_review_count") == 0 else "layout_changed"
+                    break
+                reviews, skipped = extract_page_reviews(page, org, source_url, deadline=deadline)
+                if skipped:
+                    warnings.append(f"Не удалось прочитать {skipped} карточек отзывов на странице {number}.")
+                before = len(collected)
+                for review in reviews:
+                    if len(collected) >= limit:
+                        break
+                    collected.setdefault(review.review_id, review)
+                if on_snapshot is not None and len(collected) > before:
+                    on_snapshot(_make_result(org, metadata, list(collected.values()),
+                                             "no_new_reviews", "default", warnings))
+                if len(collected) >= limit:
+                    stop_reason = "limit"
+                    break
+                if len(collected) == before or len(reviews) < 50:
+                    stop_reason = "exhausted" if len(reviews) < 50 else "no_new_reviews"
+                    break
+            else:
+                warnings.append("Достигнут лимит страниц; сбор может быть неполным.")
+        finally:
+            browser.close()
+
+    return _make_result(org, metadata, list(collected.values()), stop_reason, "default", warnings)
 
 
 def _remaining_ms(deadline: float, maximum: int) -> int:
@@ -462,6 +545,16 @@ def collect_reviews(
         raise ValueError(f"limit must be between 1 and {BULK_MAX_REVIEWS}")
     if timeout_s <= 0:
         raise ValueError("timeout_s must be positive")
+
+    if COLLECT_HTTP_FIRST:
+        try:
+            http_result = _collect_reviews_http(org, limit, timeout_s, on_snapshot)
+        except PlaywrightError:
+            http_result = None
+        if http_result is not None and (
+            http_result.reviews or http_result.stop_reason not in {"load_error", "layout_changed"}
+        ):
+            return http_result
 
     deadline = time.monotonic() + timeout_s
     metadata = {

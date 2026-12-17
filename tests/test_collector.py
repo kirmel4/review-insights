@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 import time
+from urllib.error import HTTPError
 
 from playwright.sync_api import Error as PlaywrightError
 
@@ -13,6 +14,7 @@ from review_insights.collector import (
     _page_is_challenge,
     _accept_essential_cookies,
     _scroll_review_container,
+    _collect_reviews_http,
     collect_reviews,
     extract_page_metadata,
     extract_page_reviews,
@@ -29,6 +31,46 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def load_fixture(pw_page, name="reviews.html"):
     pw_page.set_content((FIXTURES / name).read_text(encoding="utf-8"))
     return pw_page
+
+
+def test_http_collection_reads_server_rendered_reviews_without_page_requests(monkeypatch):
+    html = (FIXTURES / "reviews.html").read_bytes()
+    calls = []
+
+    class Response:
+        url = ORG.url
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def read(self, size):
+            return html
+
+    def fake_open(url, timeout):
+        calls.append(url)
+        return Response()
+
+    monkeypatch.setattr("review_insights.collector.urlopen", fake_open)
+    result = _collect_reviews_http(ORG, limit=3, timeout_s=10, on_snapshot=None)
+
+    assert calls == [ORG.url]
+    assert result.org_name
+    assert len(result.reviews) > 0
+    assert all(review.source_url == ORG.url for review in result.reviews)
+
+
+def test_http_collection_preserves_rate_limit(monkeypatch):
+    def blocked(url, timeout):
+        raise HTTPError(url, 429, "limited", {}, None)
+
+    monkeypatch.setattr("review_insights.collector.urlopen", blocked)
+    result = _collect_reviews_http(ORG, limit=3, timeout_s=10, on_snapshot=None)
+
+    assert result.stop_reason == "rate_limited"
+    assert result.reviews == []
 
 
 def test_metadata_uses_organization_rating_instead_of_review_rating(pw_page):
@@ -341,6 +383,7 @@ def test_collect_uses_project_persistent_profile(monkeypatch, tmp_path):
 
     monkeypatch.setattr("review_insights.collector.sync_playwright", lambda: FakePlaywright())
     monkeypatch.setattr("review_insights.collector.PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr("review_insights.collector.COLLECT_HTTP_FIRST", False)
 
     result = collect_reviews(ORG)
 
@@ -369,6 +412,7 @@ def test_busy_project_profile_returns_safe_error_without_retry(monkeypatch, tmp_
 
     monkeypatch.setattr("review_insights.collector.sync_playwright", lambda: FakePlaywright())
     monkeypatch.setattr("review_insights.collector.PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr("review_insights.collector.COLLECT_HTTP_FIRST", False)
 
     result = collect_reviews(ORG)
 
@@ -439,6 +483,7 @@ def test_initial_http_429_is_reported_as_rate_limited(monkeypatch, tmp_path):
         "review_insights.collector.sync_playwright", lambda: FakePlaywright()
     )
     monkeypatch.setattr("review_insights.collector.PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr("review_insights.collector.COLLECT_HTTP_FIRST", False)
 
     result = collect_reviews(ORG)
 
@@ -521,6 +566,7 @@ def test_fallback_page_http_429_preserves_partial_collection(monkeypatch, tmp_pa
     )
     monkeypatch.setattr("review_insights.collector.PROJECT_ROOT", tmp_path)
     monkeypatch.setattr("review_insights.collector._page_is_challenge", lambda page: False)
+    monkeypatch.setattr("review_insights.collector.COLLECT_HTTP_FIRST", False)
     monkeypatch.setattr("review_insights.collector.extract_page_metadata", lambda page: {
         "org_name": "Test cafe",
         "source_review_count": 10,
