@@ -44,7 +44,7 @@ def load_report(kind, user_id, org_id):
 @lru_cache(maxsize=512)
 def history_name(kind, user_id, org_id, modified_ns):
     report = load_report(kind, user_id, org_id)
-    return report.collection.org_name if report else None
+    return (report.collection.org_name, kind == "quick" or report.complete) if report else None
 
 
 def history(user_id):
@@ -57,9 +57,10 @@ def history(user_id):
                 modified = path.stat().st_mtime_ns
             except OSError:
                 continue
-            title = history_name(kind, user_id, path.stem, modified)
-            if title is not None:
-                items.append(dict(kind=kind, id=path.stem, title=title, modified=modified))
+            details = history_name(kind, user_id, path.stem, modified)
+            if details is not None:
+                title, complete = details
+                items.append(dict(kind=kind, id=path.stem, title=title, complete=complete, modified=modified))
     return sorted(items, key=lambda item: item["modified"], reverse=True)
 
 
@@ -82,6 +83,8 @@ def report_payload(report, kind):
             for citation in theme["evidence"]:
                 review = index[citation["review_id"]]
                 citation.update(date=review.date_label, rating=review.rating)
+            if theme["scope"] != "place":
+                continue
             for source_id in set(theme["supporting_review_ids"]):
                 published = index[source_id].published_at
                 if published:

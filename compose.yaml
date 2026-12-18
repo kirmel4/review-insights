@@ -15,7 +15,6 @@ services:
       CODEX_HOME: /home/app/.codex
       CODEX_BIN: /usr/local/bin/codex
       ARTIFACTS_DIR: /app/artifacts
-      APP_AUTH_REQUIRED: ${APP_AUTH_REQUIRED:-1}
     volumes:
       - codex-auth:/home/app/.codex
       - reports:/app/artifacts

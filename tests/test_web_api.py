@@ -1,10 +1,12 @@
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 
 from tornado.testing import AsyncHTTPTestCase
 
-from review_insights import auth, report_store, service, web
+from review_insights import auth, bulk, report_store, service, web
+from review_insights.models import BatchResult, BulkReport
 
 
 class Client(AsyncHTTPTestCase):
@@ -22,6 +24,26 @@ class Client(AsyncHTTPTestCase):
         response = self.request("/api/login", {"username": name, "password": "sample password 123"})
         assert response.code == 200
         return response.headers["Set-Cookie"].split(";", 1)[0]
+
+
+def test_comparison_history_marks_incomplete_and_trends_only_this_place(monkeypatch, tmp_path, collection, valid_draft):
+    monkeypatch.setenv("ARTIFACTS_DIR", str(tmp_path))
+    user_id = auth.register("comparison-owner", "sample password 123")
+    draft = valid_draft.model_copy(deep=True)
+    draft.themes[0].scope = "network_or_other"
+    report = BulkReport(
+        collection=collection, batches=[BatchResult(reviews=bulk.split_reviews(collection.reviews)[0][0], draft=draft, analysis_seconds=1)],
+        skipped_review_ids=[], analysis_started_at=datetime.now(timezone.utc),
+        model_name="test", complete=True,
+    )
+    bulk.save_bulk(report, root=auth.bulk_dir(user_id))
+    web.history_name.cache_clear()
+    assert web.history(user_id)[0]["complete"] is True
+    assert web.report_payload(report, "bulk")["trends"] == []
+    report.complete = False
+    bulk.save_bulk(report, root=auth.bulk_dir(user_id))
+    web.history_name.cache_clear()
+    assert web.history(user_id)[0]["complete"] is False
 
 
 def test_web_jobs_reports_and_deletion_use_the_signed_in_account(monkeypatch, tmp_path, valid_bundle):

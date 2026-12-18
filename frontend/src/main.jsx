@@ -287,7 +287,7 @@ function Report({ report, start, working }) {
 }
 
 function Compare({ history }) {
-  const items = history.filter((item) => item.kind === "bulk");
+  const items = history.filter((item) => item.kind === "bulk" && item.complete);
   const [pair, setPair] = useState(["", ""]);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
@@ -302,7 +302,7 @@ function Compare({ history }) {
     setBusy(true);
     try {
       const reports = await Promise.all(pair.map((id) => api(reportPath({ kind: "bulk", id }))));
-      if (reports.some((item) => !item.parts.length)) throw new Error("В одном из отчётов ещё нет готовых частей.");
+      if (reports.some((item) => !item.complete)) throw new Error("Для сравнения нужны завершённые полные отчёты.");
       setResult(reports);
     } catch (failure) {
       setError(failure.message);
@@ -329,10 +329,11 @@ function Compare({ history }) {
       <p>{item.analyzed} из {item.collected} отзывов · {item.average_rating ?? "—"} из 5 в выборке</p>
       {["strength", "problem"].map((kind) => <div key={kind}>
         <h4>{kind === "strength" ? "Что хвалят" : "На что жалуются"}</h4>
-        <ul>{[...new Set(item.parts.flatMap((part) => part.themes.filter((theme) => theme.kind === kind).map((theme) => theme.title)))]
+        <ul>{[...new Set(item.parts.flatMap((part) => part.themes.filter((theme) => theme.kind === kind && theme.scope === "place").map((theme) => theme.title)))]
           .map((title) => <li key={title}>{title}</li>)}</ul>
       </div>)}
     </section>)}</div>}
+    {shown && <p className="notice">Темы о сети и других филиалах исключены. Близкие по смыслу темы с разными названиями показаны отдельно.</p>}
   </section>;
 }
 

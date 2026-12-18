@@ -1,7 +1,6 @@
 # Allowlist: everything outside the source/test directories stays on the host.
 **
 !requirements.txt
-!app.py
 !pytest.ini
 !frontend/
 !frontend/package.json
@@ -11,8 +10,6 @@
 !frontend/src/**
 !frontend/public/
 !frontend/public/review-icon.png
-!.streamlit/
-!.streamlit/config.toml
 !review_insights/
 !review_insights/**
 !scripts/
