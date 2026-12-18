@@ -5,8 +5,8 @@
 | Проверка | Результат |
 | --- | --- |
 | Локальные тесты | 143 passed после удаления прежнего интерфейса Streamlit и неиспользуемого CSV-импорта |
-| Docker Compose, сборка образа, тесты, Chromium и HTTP-доступность интерфейса | [GitHub Actions: success](https://github.com/kirmel4/review-insights/actions/runs/50293370812) |
-| Публичная ссылка | GET главной страницы и `/_stcore/health`: HTTP 200 |
+| Docker Compose, сборка образа, тесты, Chromium и HTTP-доступность интерфейса | [GitHub Actions: success](https://github.com/kirmel4/review-insights/actions/runs/50296059225) |
+| Публичная ссылка | После перезапуска сервера GET `/_stcore/health`: HTTP 200 |
 | Реальная карточка Fo'x | 20 отзывов собрано за 4,6 с; 20 проанализировано Terra за 95,5 с; 9 тем, 21 проверенная цитата |
 | Сохранённые оценки группировки | `python -m scripts.evaluate_topics` и `python -m scripts.evaluate_agents` воспроизводят опубликованные метрики |
 
