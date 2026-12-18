@@ -8,6 +8,8 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Callable
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 from pydantic import ValidationError
 
@@ -102,6 +104,8 @@ def run_codex_json(
 ) -> dict:
     """Run one isolated Codex CLI request and parse only its final JSON file."""
     _validate_strict_schema(schema)
+    if os.environ.get("LLM_PROVIDER", "codex").strip().lower() == "openai":
+        return _run_openai_json(prompt, schema, timeout_s, model_name=model_name)
     codex_bin = _find_codex_binary()
     model_name = model_name or os.environ.get("MODEL_NAME", DEFAULT_MODEL).strip() or DEFAULT_MODEL
     child_env = _codex_environment()
@@ -216,6 +220,69 @@ def run_codex_json(
         if not isinstance(response, dict):
             raise InvalidModelOutputError("Ответ Codex должен быть JSON-объектом.")
         return response
+
+
+def _run_openai_json(
+    prompt: str, schema: dict, timeout_s: int, *, model_name: str | None,
+) -> dict:
+    """Request a private, schema-constrained report through the Responses API."""
+    key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not key:
+        raise ModelAccessError("Не задан OPENAI_API_KEY для OpenAI API.")
+    model = model_name or os.environ.get("MODEL_NAME", "").strip() or DEFAULT_MODEL
+    payload = {
+        "model": model,
+        "input": prompt,
+        "store": False,
+        "reasoning": {"effort": LLM_REASONING_EFFORT},
+        "text": {"format": {
+            "type": "json_schema", "name": "review_report", "strict": True,
+            "schema": schema,
+        }},
+    }
+    request = Request(
+        "https://api.openai.com/v1/responses",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=timeout_s) as response:
+            raw = response.read(2_000_001)
+    except HTTPError as exc:
+        if exc.code in (401, 403):
+            raise ModelAccessError("OpenAI API отклонил ключ или доступ к модели.") from exc
+        if exc.code == 429:
+            try:
+                api_code = json.loads(exc.read(4096)).get("error", {}).get("code")
+            except (ValueError, AttributeError, OSError):
+                api_code = None
+            if api_code == "credit_balance_exhausted":
+                raise ModelAccessError("На аккаунте OpenAI API закончились средства.") from exc
+            raise ModelAccessError("OpenAI API ограничил запросы или исчерпана квота.") from exc
+        raise ModelResponseError(f"OpenAI API вернул HTTP {exc.code}.") from exc
+    except (TimeoutError, URLError) as exc:
+        raise ModelTimeoutError("Не удалось дождаться ответа OpenAI API.") from exc
+    if len(raw) > 2_000_000:
+        raise InvalidModelOutputError("Ответ OpenAI API превышает допустимый размер.")
+    try:
+        result = json.loads(raw)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise InvalidModelOutputError("OpenAI API вернул некорректный JSON.") from exc
+    if not isinstance(result, dict) or result.get("status") != "completed":
+        raise ModelResponseError("OpenAI API не завершил формирование отчёта.")
+    texts = [part.get("text") for item in result.get("output", [])
+             if item.get("type") == "message"
+             for part in item.get("content", []) if part.get("type") == "output_text"]
+    if len(texts) != 1 or not isinstance(texts[0], str):
+        raise InvalidModelOutputError("OpenAI API не вернул JSON-отчёт.")
+    try:
+        report = json.loads(texts[0])
+    except ValueError as exc:
+        raise InvalidModelOutputError("OpenAI API вернул некорректный JSON-отчёт.") from exc
+    if not isinstance(report, dict):
+        raise InvalidModelOutputError("Отчёт OpenAI API должен быть JSON-объектом.")
+    return report
 
 
 def _validation_feedback(error: Exception) -> str:

@@ -1,5 +1,7 @@
 import json
+from io import BytesIO
 from pathlib import Path
+from urllib.error import HTTPError
 
 import pytest
 
@@ -19,6 +21,59 @@ EMPTY_OBJECT_SCHEMA = {
     "required": [],
     "additionalProperties": False,
 }
+
+
+def test_openai_provider_uses_schema_without_exposing_key(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-private-key")
+    calls = []
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def read(self, size):
+            return json.dumps({"status": "completed", "output": [{
+                "type": "message", "content": [{"type": "output_text", "text": '{"ok": true}'}]
+            }]}).encode()
+
+    def fake_open(request, timeout):
+        calls.append((json.loads(request.data), request.get_header("Authorization"), timeout))
+        return Response()
+
+    monkeypatch.setattr(llm, "urlopen", fake_open)
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}},
+              "required": ["ok"], "additionalProperties": False}
+    assert llm.run_codex_json("test prompt", schema, 12, model_name="gpt-6.1-terra") == {"ok": True}
+    assert calls[0][0]["text"]["format"]["schema"] == schema
+    assert calls[0][0]["store"] is False
+    assert calls[0][0]["model"] == "gpt-6.1-terra"
+    assert calls[0][2] == 12
+
+
+def test_openai_provider_reports_missing_key_and_quota(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openai")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    with pytest.raises(ModelAccessError, match="OPENAI_API_KEY"):
+        llm.run_codex_json("prompt", EMPTY_OBJECT_SCHEMA)
+
+    monkeypatch.setenv("OPENAI_API_KEY", "test-private-key")
+    monkeypatch.setattr(llm, "urlopen", lambda request, timeout: (_ for _ in ()).throw(
+        HTTPError(request.full_url, 429, "quota", {}, None)
+    ))
+    with pytest.raises(ModelAccessError, match="квота"):
+        llm.run_codex_json("prompt", EMPTY_OBJECT_SCHEMA)
+
+    monkeypatch.setattr(llm, "urlopen", lambda request, timeout: (_ for _ in ()).throw(
+        HTTPError(request.full_url, 429, "quota", {}, BytesIO(
+            b'{"error":{"code":"credit_balance_exhausted"}}'
+        ))
+    ))
+    with pytest.raises(ModelAccessError, match="закончились средства"):
+        llm.run_codex_json("prompt", EMPTY_OBJECT_SCHEMA)
 
 
 def test_valid_report_that_needs_more_than_two_minutes_can_finish(

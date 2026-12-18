@@ -102,6 +102,19 @@ docker compose down
 
 ## Что нужно
 
+### OpenAI API вместо Codex CLI
+
+Для вызова модели через OpenAI API задайте переменные окружения на машине с сервером:
+
+```powershell
+$env:LLM_PROVIDER = "openai"
+$env:OPENAI_API_KEY = "<ключ из кабинета OpenAI>"
+$env:MODEL_NAME = "gpt-6.2-sol"
+$env:QUICK_MODEL_NAME = "gpt-6.1-terra"
+```
+
+Затем перезапустите сервер. Ключ не передаётся браузеру и не сохраняется в отчётах. Запросы к OpenAI API оплачиваются отдельно от подписки ChatGPT. Если `LLM_PROVIDER` не задан, приложение продолжает использовать Codex CLI.
+
 Ниже — альтернативный запуск без Docker, проверенный на Windows.
 
 - Windows 10/11 и Python 3.11.
