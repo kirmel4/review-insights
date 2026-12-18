@@ -20,7 +20,7 @@ COLLECT_HTTP_FIRST = True
 # Real 50-review reports exceeded two minutes; bound each response at five.
 LLM_TIMEOUT_S = 300
 MAX_REPAIR_ATTEMPTS = 1
-DEFAULT_MODEL = "gpt-6.1-sol"
+DEFAULT_MODEL = "gpt-6.1-terra"
 DEFAULT_QUICK_MODEL = "gpt-6.1-terra"
 LLM_REASONING_EFFORT = "low"
 MIN_REVIEWS_FOR_NORMAL_REPORT = 10

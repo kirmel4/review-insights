@@ -160,7 +160,9 @@ def analyze_bulk_report(
         if progress:
             progress(f"Анализируем часть {index + 1} из {len(expected)} · {len(selected)} отзывов…")
         started = perf_counter()
-        draft = analyze_reviews(report.collection, selected, progress=progress)
+        draft = analyze_reviews(
+            report.collection, selected, progress=progress, model_name=report.model_name
+        )
         validate_evidence(draft, selected)
         report.batches.append(BatchResult(
             reviews=selected, draft=draft, analysis_seconds=perf_counter() - started,

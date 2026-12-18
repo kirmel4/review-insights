@@ -40,7 +40,8 @@ def test_bulk_processes_all_reviews_and_resumes_after_failed_batch(monkeypatch, 
     calls = []
     monkeypatch.setattr(bulk, "run_collection", lambda org, **kwargs: source)
 
-    def failing_model(collection, reviews, *, progress=None):
+    def failing_model(collection, reviews, *, progress=None, model_name=None):
+        assert model_name == bulk.DEFAULT_MODEL
         calls.append([item.review_id for item in reviews])
         if len(calls) == 2:
             raise RuntimeError("temporary failure")
@@ -52,9 +53,15 @@ def test_bulk_processes_all_reviews_and_resumes_after_failed_batch(monkeypatch, 
     partial = bulk.load_bulk("123", root=tmp_path)
     assert partial is not None and not partial.complete
     assert len(partial.batches) == 1
+    partial.model_name = "gpt-6.1-sol"
+    bulk.save_bulk(partial, root=tmp_path)
 
     monkeypatch.setattr(bulk, "run_collection", lambda *args, **kwargs: pytest.fail("recollected"))
-    monkeypatch.setattr(bulk, "analyze_reviews", lambda collection, reviews, *, progress=None: excluded_draft(reviews))
+    def resumed_model(collection, reviews, *, progress=None, model_name=None):
+        assert model_name == "gpt-6.1-sol"
+        return excluded_draft(reviews)
+
+    monkeypatch.setattr(bulk, "analyze_reviews", resumed_model)
     result = bulk.run_bulk(ORG_URL, root=tmp_path)
     assert result.complete and len(result.batches) == 3
     assert sum(len(batch.reviews) for batch in result.batches) == 125
@@ -100,7 +107,7 @@ def test_csv_import_from_another_platform_is_labeled_and_checked(monkeypatch, tm
     assert collection.org.source == "csv"
     assert len(collection.reviews) == 2
     assert collection.reviews[0].rating == 5
-    monkeypatch.setattr(bulk, "analyze_reviews", lambda collected, reviews, *, progress=None: excluded_draft(reviews))
+    monkeypatch.setattr(bulk, "analyze_reviews", lambda collected, reviews, *, progress=None, model_name=None: excluded_draft(reviews))
     report = imports.analyze_import(raw, "Тестовая компания", source, root=tmp_path)
     assert report.complete
     assert "https://2gis.ru" in render_markdown(bulk.batch_bundle(report, 0))
