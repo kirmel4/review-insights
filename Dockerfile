@@ -34,8 +34,7 @@ RUN pip install -r requirements.txt \
     && mkdir -p /home/app/.codex /app/artifacts /app/.browser-profile/yandex \
     && chown -R app:app /home/app /app/artifacts /app/.browser-profile
 # Explicit allowlist: no host credentials, reports or browser profiles are copied.
-COPY app.py pytest.ini ./
-COPY .streamlit/config.toml ./.streamlit/config.toml
+COPY pytest.ini ./
 COPY review_insights/ ./review_insights/
 COPY scripts/ ./scripts/
 COPY evaluation/ ./evaluation/

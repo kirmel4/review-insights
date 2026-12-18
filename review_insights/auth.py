@@ -1,4 +1,4 @@
-"""Local account storage for the single-host Streamlit application."""
+"""Local account storage for the web application."""
 
 import hashlib
 import hmac
