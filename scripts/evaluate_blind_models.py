@@ -30,7 +30,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     cases = json.loads(CASES.read_text(encoding="utf-8"))
     collection = build_collection(cases)
-    fingerprint = hashlib.sha256(CASES.read_bytes()).hexdigest()
+    # Hash parsed content so Git's Windows/Linux line endings cannot change the input ID.
+    fingerprint = hashlib.sha256(json.dumps(cases, ensure_ascii=False, sort_keys=True,
+                                          separators=(",", ":")).encode("utf-8")).hexdigest()
     if args.run_model:
         entries = []
         for model in MODELS:
