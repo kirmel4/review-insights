@@ -19,7 +19,7 @@ ENV PYTHONUNBUFFERED=1 \
     CODEX_HOME=/home/app/.codex \
     CODEX_BIN=/usr/local/bin/codex \
     ARTIFACTS_DIR=/app/artifacts \
-    MODEL_NAME=gpt-6.1-sol
+    MODEL_NAME=gpt-6.1-terra
 WORKDIR /app
 COPY --from=codex /usr/local/bin/node /usr/local/bin/node
 COPY --from=codex /usr/local/lib/node_modules/@openai/codex /opt/codex
