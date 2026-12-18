@@ -8,6 +8,7 @@
 | Docker Compose, сборка образа, тесты, Chromium и HTTP-доступность интерфейса | [GitHub Actions: success](https://github.com/kirmel4/review-insights/actions/runs/50296059225) |
 | Публичная ссылка | После перезапуска сервера GET `/_stcore/health`: HTTP 200 |
 | Реальная карточка Fo'x | 20 отзывов собрано за 4,6 с; 20 проанализировано Terra за 95,5 с; 9 тем, 21 проверенная цитата |
-| Сохранённые оценки группировки | `python -m scripts.evaluate_blind_models` и `python -m scripts.evaluate_blind_agents` пересчитывают метрики и проверяют цитаты без вызова модели |
+| Сравнение моделей на 50 реальных отзывах «Дринкит» | `python -m scripts.evaluate_drinkit_models` пересчитывает покрытие тем и проверяет цитаты по сохранённым ответам Sol и Terra |
+| Сохранённые синтетические оценки | `python -m scripts.evaluate_blind_models` и `python -m scripts.evaluate_blind_agents` пересчитывают метрики без вызова модели |
 
 Реальный запрос модели **внутри Docker** не запускался: для него нужен отдельный вход в Codex внутри контейнера. На рабочем Windows-сервере реальный анализ прошёл. Внешняя доступность зависит от включённого компьютера и Funnel; она не гарантирует, что Яндекс не ограничит загрузку новых карточек. Методика экспериментов — в [EVALUATION.md](EVALUATION.md).
