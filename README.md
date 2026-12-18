@@ -231,6 +231,8 @@ Dockerfile, compose.yaml        Контейнерный запуск
 
 Методика и результаты отдельного эксперимента по группировке тем — в [docs/EVALUATION.md](docs/EVALUATION.md). Его сохранённый результат можно проверить без нового вызова модели: `python -m scripts.evaluate_topics`.
 
+Сравнение одного агента с отдельной сводкой тем по частям — в [docs/AGENT_ARCHITECTURE_EXPERIMENT.md](docs/AGENT_ARCHITECTURE_EXPERIMENT.md). Метрики и цитаты перепроверяются без нового вызова модели: `python -m scripts.evaluate_agents`.
+
 Подробности исправления тайм-аута и свежей сквозной проверки: [диагностика](docs/DEBUG_ANALYSIS_TIMEOUT_2026-10-14.md).
 
 Интерфейс с этапами, таймером и превью реальных отзывов: [изменения и проверки](docs/UI_PROGRESS_2026-10-14.md).
