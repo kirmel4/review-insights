@@ -1,4 +1,4 @@
-from scripts import evaluate_blind_models, evaluate_topics
+from scripts import evaluate_blind_agents, evaluate_blind_models, evaluate_topics
 
 
 def test_committed_topic_evaluation_replays_without_model(capsys):
@@ -21,3 +21,11 @@ def test_blinded_model_comparison_replays_verified_answers(capsys):
     assert '"model": "gpt-6.1-sol"' in output
     assert '"model": "gpt-6.1-terra"' in output
     assert output.count('"f1": 1.0') >= 2
+
+
+def test_blinded_agent_comparison_replays_verified_answers(capsys):
+    evaluate_blind_agents.main([])
+    output = capsys.readouterr().out
+    assert '"calls": 1' in output
+    assert '"calls": 3' in output
+    assert output.count('"f1": 1.0') == 2
