@@ -97,6 +97,10 @@ def _codex_environment() -> dict[str, str]:
     for name in list(child_env):
         if name.upper() in _API_ENV_NAMES:
             child_env.pop(name, None)
+    # Scheduled tasks and service launchers may omit HOME. Codex uses this
+    # directory to locate the ChatGPT login created by `codex login`.
+    if not child_env.get("CODEX_HOME", "").strip():
+        child_env["CODEX_HOME"] = str(Path.home() / ".codex")
     return child_env
 
 
