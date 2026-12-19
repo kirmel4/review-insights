@@ -287,13 +287,14 @@ function Report({ report, start, working }) {
 }
 
 function Compare({ history }) {
-  const items = history.filter((item) => item.kind === "bulk" && item.complete);
+  const items = history.filter((item) => item.complete);
+  const itemKey = (item) => `${item.kind}:${item.id}`;
   const [pair, setPair] = useState(["", ""]);
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const available = new Set(items.map((item) => item.id));
-  const shown = result?.every((item) => available.has(item.id)) ? result : null;
+  const available = new Set(items.map(itemKey));
+  const shown = result?.every((item) => available.has(itemKey(item))) ? result : null;
 
   async function submit(event) {
     event.preventDefault();
@@ -301,8 +302,9 @@ function Compare({ history }) {
     setResult(null);
     setBusy(true);
     try {
-      const reports = await Promise.all(pair.map((id) => api(reportPath({ kind: "bulk", id }))));
-      if (reports.some((item) => !item.complete)) throw new Error("Для сравнения нужны завершённые полные отчёты.");
+      const selected = pair.map((key) => items.find((item) => itemKey(item) === key));
+      const reports = await Promise.all(selected.map((item) => api(reportPath(item))));
+      if (reports.some((item) => !item.complete)) throw new Error("Для сравнения нужны завершённые отчёты.");
       setResult(reports);
     } catch (failure) {
       setError(failure.message);
@@ -312,19 +314,21 @@ function Compare({ history }) {
   }
   return <section className="report compare rise">
     <h1>Сравнение организаций</h1>
-    {items.length < 2 ? <p className="notice">Сначала сохраните полные анализы двух организаций.</p> :
+    {items.length < 2 ? <p className="notice">Сначала сохраните анализы двух организаций.</p> :
       <form className="compare-form" onSubmit={submit}>
         {pair.map((id, index) => <label key={index}>{index === 0 ? "Первая организация" : "Вторая организация"}
           <select value={available.has(id) ? id : ""} onChange={(event) =>
             setPair(pair.map((old, i) => i === index ? event.target.value : old))} required>
             <option value="">Выберите отчёт</option>
-            {items.map((item) => <option key={item.id} value={item.id} disabled={pair[1 - index] === item.id}>{item.title} · {item.id}</option>)}
+            {items.map((item) => <option key={itemKey(item)} value={itemKey(item)} disabled={pair[1 - index] === itemKey(item)}>
+              {item.title} · {item.kind === "quick" ? "быстрый" : "большой массив"}
+            </option>)}
           </select>
         </label>)}
         <button className="primary" disabled={busy || pair.some((id) => !available.has(id))}>Сравнить</button>
       </form>}
     {error && <p className="error" role="alert">{error}</p>}
-    {shown && <div className="theme-grid">{shown.map((item) => <section className="comparison-card" key={item.id}>
+    {shown && <div className="theme-grid">{shown.map((item) => <section className="comparison-card" key={itemKey(item)}>
       <h3>{item.title}</h3>
       <p>{item.analyzed} из {item.collected} отзывов · {item.average_rating ?? "—"} из 5 в выборке</p>
       {["strength", "problem"].map((kind) => <div key={kind}>
