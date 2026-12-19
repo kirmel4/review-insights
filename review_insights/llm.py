@@ -70,12 +70,25 @@ def _find_codex_binary() -> str:
         discovered = shutil.which(configured)
         if discovered:
             return discovered
-        raise ModelAccessError("Не найден исполняемый файл Codex CLI.")
 
     for candidate in ("codex.cmd", "codex.exe", "codex"):
         discovered = shutil.which(candidate)
         if discovered:
             return discovered
+
+    # Windows scheduled tasks often start without the interactive user's PATH.
+    # The VS Code extension ships the same authenticated Codex executable, so
+    # check its installation directory as a fallback.
+    extension_root = Path.home() / ".vscode" / "extensions"
+    for pattern in (
+        "openai.chatgpt-*/bin/windows-x86_64/codex.exe",
+        "openai.chatgpt-*/bin/win32-x64/codex.exe",
+    ):
+        matches = sorted(extension_root.glob(pattern), reverse=True)
+        for match in matches:
+            if match.is_file():
+                return str(match)
+
     raise ModelAccessError("Не найден Codex CLI. Установите его и выполните вход через ChatGPT.")
 
 
